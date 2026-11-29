@@ -1,51 +1,68 @@
 # Handoff: Supabase pipeline and website
 
-Last updated 2026-11-25. The design is in `dbplan.md`; this file is the to-do list.
+Last updated 2026-11-29. The design is in `dbplan.md`; this file is the to-do list.
 
 ## Where things stand
 
-- **Branch `avy-dev`:** has everything merged (PRs #14, #15, #16, #17). CI is green, including the `db` job.
-- **PR #18 (`avy-dev` → `main`) is open:** https://github.com/avyukthNarra/-internship-watcher/pull/18. Nothing is live from GitHub Actions until it merges.
+- **`main` is live.** PR #18 (Supabase pipeline and website) and PR #19 (Sai's coverage, filtering and Workday laptop work) are both merged. The `sai` branch is kept, as Sai asked; don't delete it.
+- **`pipeline.yml`** runs on schedule and succeeds. The `*/10` cron is best effort, and GitHub has been spacing runs about 7 hours apart (see step 1 below).
+- The first run after #19 found 1,312 matching postings, 614 of them new. That's backlog from the wider filters, now shown on the site as first seen 2026-11-29. Nobody is alerted, because the pipeline has no alerts yet.
 - **Supabase project `internship-watcher`:** ref `mkphndqkihjanumsyrli`, URL https://mkphndqkihjanumsyrli.supabase.co, free plan, us-east-1.
-  - All migrations in `supabase/migrations/` are applied, and the security advisor is clean (only the three pipeline-only tables are flagged, intentionally locked).
-  - It holds 923 jobs from a manual run on 2026-11-25. All have `first_seen` on that date, so the site shows them all as "New today" for the first day.
-- **GitHub `production` environment secret:** `DATABASE_URL` (session pooler, host `aws-1-us-east-1.pooler.supabase.com`). The password is also saved in Pane as `internship-watcher/DB_PASSWORD`.
-- **The Discord bot** now runs from the public legacy repo `avyukthNarra/internship-watcher-discord`, using state from the private `internship-watcher-state` repo. `watch.yml` is disabled in this repo.
+  - All migrations in `supabase/migrations/` are applied, including `20261129000000_workday_results`.
+- **`workday_laptop` role:** it exists, but its password isn't set yet. Until Sai sets it and the laptop writes its first row, the pipeline skips Workday ("laptop results stale"). Sai was emailed the steps on 2026-11-29.
+- **GitHub `production` environment secret:** `DATABASE_URL` (session pooler, host `aws-1-us-east-1.pooler.supabase.com`). The password is also in Pane as `internship-watcher/DB_PASSWORD`.
+- **The Discord bot** runs from the public legacy repo `avyukthNarra/internship-watcher-discord`, on the old code, so it does not get #19's changes. `watch.yml` is disabled in this repo.
+
+## Waiting on Sai
+
+1. Set the `workday_laptop` password: `alter role workday_laptop password '...'` in the Supabase SQL editor. If Sai has no project access, Avy sets it and sends it privately.
+2. Save `WORKDAY_DATABASE_URL` on the laptop, run `workday_fetch.py --db` once, and enable the scheduled task.
+3. Confirm the next `pipeline.yml` run shows the Workday boards as OK instead of SKIPPED.
 
 ## Next steps (in order)
 
-1. **Merge PR #18.** It needs owner approval because it touches `.github/`.
-   - After merging, `pipeline.yml` runs every 10 minutes (best effort).
-   - Check the first scheduled run: it should report `Found N matching postings, K new` and `database sync OK`.
+1. **Reliable schedule.** Point the Cloudflare pinger at `pipeline.yml` in this repo, or add a second trigger, so runs happen about every 10 minutes instead of whenever GitHub gets to them.
 2. **Turn on sign-in in Supabase** (Authentication → Sign In / Providers):
    - **Discord:** discord.com/developers → app → OAuth2. Add the redirect `https://mkphndqkihjanumsyrli.supabase.co/auth/v1/callback`, then paste the client ID and secret into Supabase.
-   - **Google:** Google Cloud Console → APIs & Services → Credentials → OAuth client (Web), with the same redirect URL. Paste the ID and secret into Supabase.
-   - Turn on **Allow manual linking**, which the "Connect Discord" button in Settings needs.
-   - Under URL Configuration, set the Site URL and add the redirect URLs `http://localhost:3000/**` and `https://<vercel-domain>/**`.
-3. **Deploy the website on Vercel.** Import the repo with Root Directory `site`, Framework Next.js and Node 22.
-   - Env vars: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`. Both are public values, listed in `site/.env.example`.
-   - Then add the Vercel domain to the Supabase redirect URLs.
+   - **Google:** Google Cloud Console → Credentials → OAuth client (Web), with the same redirect URL.
+   - Turn on **Allow manual linking**.
+   - Under URL Configuration, set the Site URL and add the redirects `http://localhost:3000/**` and `https://<vercel-domain>/**`.
+3. **Deploy the website on Vercel.** Root Directory `site`, Next.js, Node 22.
+   - Env vars: `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`, listed in `site/.env.example`.
+   - Add the Vercel domain to the Supabase redirect URLs.
 4. **Smoke-test signed in:**
    - sign in with Discord, which should fill `profiles.discord_user_id`;
-   - Save a job, then Mark applied, and check that `applied_at` and the follow-up date fill in;
-   - edit the top-company list, then reset it to default;
+   - save a job, then Mark applied, and check that `applied_at` and the follow-up date fill in;
+   - edit the top list, then reset it;
    - export the tracker as CSV.
-5. **Per-user alerts** (plan, "Pipeline changes", step 4): match new jobs to each user's preferences and top list with `job_utils.preference_matches`, add rows to `notifications`, and send Discord DMs (bot token) or email.
-   - DMs only reach users who share a server with the bot.
-   - The bot token is currently only in the legacy repo.
-6. **Discord 📌 pins and `#applied` links → `user_jobs`:** match on `profiles.discord_user_id`. Notion sync is dropped here.
+5. **Per-user alerts:** match new jobs against each user's preferences and top list, add rows to `notifications`, and send Discord DMs or email. DMs only reach users who share a server with the bot.
+6. **Discord 📌 pins and `#applied` links → `user_jobs`**, matched on `profiles.discord_user_id`.
+
+## Known issues from the PR #19 review (parked)
+
+1. **Duplicate jobs on the site.** The same posting stored from a feed (`simplify:…`) and from a direct board (`workday:…`, `greenhouse:…`) gets two `jobs` rows. Both share one `identity`, but `top_jobs` doesn't dedupe on it.
+   - 8 duplicate rows on 2026-11-29; this will grow once the laptop's Workday data flows.
+   - Fix: a new migration that makes `top_jobs` return one row per `identity`, preferring the direct-board copy. Then decide which row `user_jobs` should point at.
+2. **The site feed shows closed jobs.** `top_jobs` doesn't filter on `closed_at is null`.
+3. **A silent laptop outage.** If the laptop stops writing, every Workday board is `skipped` forever: no `failing_since`, no source-down issue, exit code 0.
+   - Fix: record `fetched_at` age in the health document, and warn or fail once it's older than about 24 hours.
+4. **Aggregate jobs never close.** `close_missing_jobs` only closes jobs from direct boards, so postings from SimplifyJobs, vanshb03 and Jobright stay open until something else closes them.
+5. **Quiet reseeding only exists in `watcher.main`.** When filters widen, the pipeline inserts the backlog as new rows. That's harmless now, but it matters once per-user alerts exist: seed by `date_posted` before alerting, or alerts will flood.
+6. **Top routing.** A company marked `"top": false` that also matches `simplify.company_keywords` (Rockwell Automation, Sierra Nevada, Motorola Solutions) still routes to the top webhook and stays in `default_top_companies`.
+7. **Smaller items:**
+   - `public.top_jobs` is still executable by everyone; harmless, since it runs with the caller's permissions.
+   - `laptop/README.md` opens with the older git-results-repo setup; the Supabase path is in `sai_docs/09-workday-laptop.md`.
+   - `workday_fetch.py --db` errors are logged with full tracebacks to `laptop/workday.log`.
 
 ## Housekeeping
 
-- **Pinger (Cloudflare Worker `internship-pinger`).** It still triggers the disabled `watch.yml` here, which causes hourly ⚠️ alerts.
-  - In the Cloudflare dashboard → Worker → Settings → Variables, set `REPO` = `avyukthNarra/internship-watcher-discord`.
-  - Add that repo to the pinger's fine-grained `GH_PAT`.
-  - Check that `GH_PAT` is single-repo, Actions-only, and has an expiry.
-- **Rotate the database password.** It appeared in a Claude session's output on 2026-11-25. Reset it in Supabase → Database settings, then update GitHub `production` → `DATABASE_URL` and the Pane secret.
-- **Rotate the Notion token.** It was stored in plain text in an old local `.claude/settings.local.json` entry, since removed. The legacy bot has no `NOTION_TOKEN` yet, so Notion, pins and applied tracking are off there until one is added.
-- **Remove the old deploy key** "internship-watcher bot (watch.yml)" from `internship-watcher-state`, and remove this repo's now-unused Discord and Notion secrets from `production`.
-- **Delete stale remote branches:** `sai` and `dependabot/pip/requests-2.34.2`.
-- **Workday 429s:** Sai owns this. The directions were emailed on 2026-11-25.
+- **Pinger (Cloudflare Worker `internship-pinger`).** It still triggers the disabled `watch.yml`, which causes hourly ⚠️ alerts.
+  - Set `REPO` = `avyukthNarra/internship-watcher-discord`, or repoint it at `pipeline.yml` (next step 1).
+  - Scope `GH_PAT` to the right repo, Actions only, with an expiry.
+- **Rotate the database password.** It appeared in a Claude session's output on 2026-11-25. Reset it in Supabase, then update GitHub `production` → `DATABASE_URL` and the Pane secret.
+- **Rotate the Notion token.** The legacy bot has no `NOTION_TOKEN`, so Notion, pins and applied tracking are off there until one is added.
+- **Remove the old deploy key** "internship-watcher bot (watch.yml)" from `internship-watcher-state`, and remove this repo's unused Discord and Notion secrets.
+- **Delete the stale branch** `dependabot/pip/requests-2.34.2`. Keep `sai`.
 
 ## Useful commands
 
