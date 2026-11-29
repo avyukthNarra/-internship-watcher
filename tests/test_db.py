@@ -155,3 +155,50 @@ class JobsDatabaseTests(unittest.TestCase):
         self.assertEqual(state_db.load_health(), {})
         state_db.save_health(health)
         self.assertEqual(state_db.load_health(), health)
+
+
+@unittest.skipUnless(TEST_URL, "set TEST_DATABASE_URL to run Postgres tests")
+class WorkdayResultsDatabaseTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(__file__).resolve().parents[1]
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("drop schema if exists public cascade")
+            conn.execute("create schema public")
+            conn.execute("drop schema if exists auth cascade")
+            conn.execute("drop role if exists anon")
+            conn.execute("drop role if exists authenticated")
+            conn.execute("drop role if exists service_role")
+            conn.execute((root / "supabase/tests/local_auth_stub.sql").read_text())
+            for name in ("20261126000000_init.sql", "20261129000000_workday_results.sql"):
+                conn.execute((root / "supabase/migrations" / name).read_text())
+
+    def results(self):
+        board = "nvidia/NVIDIAExternalCareerSite/wd5"
+        path = "/job/US-CA-Santa-Clara/Software-Intern_JR1"
+        return board, {"schema": 1, "fetched_at": datetime.now(timezone.utc).isoformat(), "boards": {board: {
+            "ok": True, "error": None, "jobs": [{
+                "id": f"workday:{board}:{path}", "title": "Software Intern", "location": "Santa Clara, CA",
+                "url": f"https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite{path}",
+                "posted_date": None}]}}}
+
+    def test_round_trip_and_freshness(self):
+        import workday_results
+        board, data = self.results()
+        workday_results.write_results_db(TEST_URL, data)
+        self.assertEqual(workday_results.read_results_db(TEST_URL, [board])["boards"][board]["jobs"][0]["title"],
+                         "Software Intern")
+        with self.assertRaises(ValueError):
+            workday_results.read_results_db(TEST_URL, [board], now=datetime.now(timezone.utc) + timedelta(hours=4))
+
+    def test_laptop_role_can_only_touch_workday_results(self):
+        import workday_results
+        board, data = self.results()
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("set role workday_laptop")
+            conn.execute("insert into public.workday_results (id, fetched_at, data) values (1, now(), '{}')")
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("select count(*) from public.jobs")
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                conn.execute("select count(*) from public.state_docs")
+            with self.assertRaises(psycopg.Error):
+                conn.execute("delete from public.workday_results")

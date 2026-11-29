@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fetch matching internships and synchronize them to Supabase."""
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -8,6 +9,7 @@ from pathlib import Path
 import db
 import state_db
 import watcher
+import workday_results
 from source_health import build_health, health_exit_code
 
 
@@ -17,6 +19,11 @@ CONFIG_PATH = Path(__file__).with_name("config.json")
 def main():
     cfg = json.loads(CONFIG_PATH.read_text())
     watcher.validate_config(cfg)
+
+    if cfg.get("workday_source") == "laptop":
+        # Workday is fetched by the laptop (GitHub runners are blocked) and read from Supabase.
+        watcher.WORKDAY_RESULTS_LOADER = lambda boards: workday_results.read_results_db(
+            os.environ["DATABASE_URL"], boards)
 
     previous_health = state_db.load_health()
     previous_sources = previous_health.get("sources", {})
@@ -60,7 +67,9 @@ def main():
         sync_error=None,
     )
     source_records = {
-        url: {key: record[key] for key in ("ok", "error", "failing_since") if key in record}
+        # skipped/last_attempt/retry_at keep the Workday hourly throttle and block cooldown working.
+        url: {key: record[key] for key in ("ok", "error", "failing_since", "skipped", "last_attempt", "retry_at")
+              if key in record}
         for url, record in health["sources"].items()
     }
     health_doc = {
@@ -84,7 +93,9 @@ def main():
         f"({health['stale_failed_sources']} stale); database sync OK."
     )
     for url, record in sorted(source_records.items()):
-        if not record.get("ok"):
+        if record.get("skipped"):
+            print(f"  SKIPPED: {url} — {record.get('error', 'skipped')}")
+        elif not record.get("ok"):
             print(f"  FAILED: {url} — {record.get('error', 'unknown error')}")
     return health_exit_code(health)
 
