@@ -3,12 +3,12 @@
 create table public.workday_results (
   id         smallint primary key default 1 check (id = 1),
   fetched_at timestamptz not null,
-  data       jsonb not null,
+  data       jsonb not null check (pg_column_size(data) <= 5 * 1024 * 1024),
   updated_at timestamptz not null default now()
 );
 
 alter table public.workday_results enable row level security;
-revoke all on public.workday_results from anon, authenticated;
+revoke all on public.workday_results from public, anon, authenticated;
 
 -- Restricted login for the laptop: it can read and write this one table and nothing else.
 -- No password here: set it out of band with `alter role workday_laptop password '...'`.

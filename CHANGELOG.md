@@ -8,6 +8,7 @@ For semver here, a major bump means a breaking change to `config.json`, the stat
 
 ## [Unreleased]
 
+- Laptop Workday results tolerate 5 minutes of clock skew, ignore boards no longer in `config.json`, reject URLs with whitespace or control characters and oversized titles/locations, and require TLS to remote databases. `workday_results.data` is capped at 5 MB in the database, and a server `Retry-After` is capped at 6 hours.
 - Direct Workday scans stop after 40 relevance-ranked results and run at most hourly; Cloudflare blocks skip the remaining Workday boards without raising source-down alerts.
 - Added an optional Windows laptop fetcher and private-repository handoff for Workday, with validation, freshness checks, and setup documentation.
 - Added 94 verified direct company boards (79 Greenhouse/Lever/Ashby, 15 Workday) and 20 TOP-routing company keywords from the 120-day internship coverage review; Workday coverage now uses the 20-board cap.

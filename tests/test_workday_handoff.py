@@ -65,6 +65,31 @@ class HandoffTests(unittest.TestCase):
                 self.assertEqual(watcher.discover(CFG), [])
                 post.assert_not_called()
 
+    def test_results_tolerate_skew_and_removed_boards(self):
+        from workday_results import check_fresh
+        ahead = sample(datetime.now(timezone.utc) + timedelta(minutes=2))
+        ahead['boards']['removed/Site/wd1'] = {'ok': True, 'error': None, 'jobs': []}
+        result = check_fresh(ahead, [BOARD])
+        self.assertEqual(set(result['boards']), {BOARD})
+        with self.assertRaises(ValueError):
+            check_fresh(sample(datetime.now(timezone.utc) + timedelta(minutes=10)), [BOARD])
+
+    def test_results_reject_control_characters_and_huge_fields(self):
+        for field, value in (('url', 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/A/B\n'),
+                             ('url', 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/A\t/B'),
+                             ('title', 'x' * 501)):
+            data = sample()
+            data['boards'][BOARD]['jobs'][0][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                validate_results(data, [BOARD])
+
+    def test_retry_after_is_capped(self):
+        response = Mock(status_code=429, headers={'Retry-After': str(30 * 24 * 3600)})
+        with patch.dict('os.environ', {}, clear=True), patch.object(watcher.requests, 'post', return_value=response):
+            watcher.discover(CFG)
+        retry_at = watcher.SOURCE_HEALTH[board_url('workday', BOARD)]['retry_at']
+        self.assertLessEqual(retry_at, watcher.time.time() + watcher.WORKDAY_MAX_RETRY_AFTER + 1)
+
     def test_cloudflare_html(self):
         response = Mock(status_code=403, headers={'Server': 'cloudflare', 'Content-Type': 'text/html'})
         with patch.dict('os.environ', {}, clear=True), patch.object(watcher.requests, 'post', return_value=response):

@@ -101,10 +101,10 @@ def fetch(url, as_text=False, etag=None, track_etag=False, post_json=None, retri
             if is_workday and (r.status_code == 429 or cloudflare):
                 retry = r.headers.get("Retry-After", "0")
                 try:
-                    retry_at = time.time() + max(0, float(retry))
+                    retry_at = time.time() + min(max(0, float(retry)), WORKDAY_MAX_RETRY_AFTER)
                 except (ValueError, TypeError):
                     try:
-                        retry_at = parsedate_to_datetime(retry).timestamp()
+                        retry_at = min(parsedate_to_datetime(retry).timestamp(), time.time() + WORKDAY_MAX_RETRY_AFTER)
                     except (ValueError, TypeError, OverflowError):
                         retry_at = time.time()
                 SOURCE_HEALTH[url] = {**previous, "ok": False, "skipped": True,
@@ -237,6 +237,7 @@ def fetch_ashby(org: str):
 WORKDAY_PAGE_SIZE = 20
 WORKDAY_MAX_PAGES = 2
 WORKDAY_INTERVAL = 3600
+WORKDAY_MAX_RETRY_AFTER = 6 * 3600  # cap a server-supplied Retry-After
 WORKDAY_RESULTS_LOADER = None  # callable(boards) -> validated laptop results, set by pipeline.py
 
 
