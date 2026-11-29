@@ -23,6 +23,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Watcher git pull failed' }
     "$(Get-Date -Format o) Gaming mode: $gaming (workers $workers)" | Out-File -Append $log
     # Supabase mode when WORKDAY_DATABASE_URL is set (user environment variable); otherwise git results repo.
+    # Read the saved user variable directly in case the task's environment was not refreshed.
+    if (-not $env:WORKDAY_DATABASE_URL) { $env:WORKDAY_DATABASE_URL = [Environment]::GetEnvironmentVariable('WORKDAY_DATABASE_URL', 'User') }
     $target = if ($env:WORKDAY_DATABASE_URL) { @('--db') } else { @('--push', $ResultsDir) }
     & py -3.12 (Join-Path $WatcherDir 'workday_fetch.py') @target --workers $workers *>> $log
     if ($LASTEXITCODE -ne 0) { throw 'Workday fetch or push failed' }

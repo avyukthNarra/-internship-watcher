@@ -49,3 +49,14 @@ Each task runs one short Python process at below-normal priority, typically usin
 ## Gaming mode
 
 `run_workday.ps1` checks for VALORANT before each run. If it is running, the fetch uses one company at a time at idle priority (about 1–3 minutes); otherwise it fetches 3 companies in parallel at below-normal priority (well under a minute). Edit `$games` in the script to add other games.
+
+## Installing the task without a stored password
+
+Open PowerShell **as administrator** once (over RDP is fine) and run:
+
+```powershell
+cd C:\watcher\internship-watcher
+powershell -ExecutionPolicy Bypass -File laptop\install_task.ps1 -NoPassword
+```
+
+This registers the task with Windows' S4U logon: it runs every 30 minutes whether or not you are signed in, survives reboots, and stores no password. Add `-Disabled` to register it switched off (for example before the database login exists), then enable it later with `Enable-ScheduledTask InternshipWatcherWorkday`.

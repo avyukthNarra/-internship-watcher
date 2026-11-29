@@ -1467,7 +1467,8 @@
       "ats": "workday",
       "tenant": "globalhr",
       "site": "rec_rtx_ext_gateway",
-      "host": "wd5"
+      "host": "wd5",
+      "max_pages": 10
     },
     {
       "name": "Booz Allen",
@@ -1482,14 +1483,16 @@
       "ats": "workday",
       "tenant": "marvell",
       "site": "MarvellCareers",
-      "host": "wd1"
+      "host": "wd1",
+      "max_pages": 10
     },
     {
       "name": "Northrop Grumman",
       "ats": "workday",
       "tenant": "ngc",
       "site": "Northrop_Grumman_External_Site",
-      "host": "wd1"
+      "host": "wd1",
+      "max_pages": 10
     },
     {
       "name": "General Motors",
@@ -1504,7 +1507,8 @@
       "tenant": "gevernova",
       "site": "vernova_externalsite",
       "host": "wd5",
-      "top": false
+      "top": false,
+      "max_pages": 10
     },
     {
       "name": "CACI",
@@ -1572,6 +1576,100 @@
       "ats": "workday",
       "tenant": "motorolasolutions",
       "site": "Careers",
+      "host": "wd5",
+      "top": false
+    },
+    {
+      "name": "ASML",
+      "ats": "workday",
+      "tenant": "asml",
+      "site": "asmlext1",
+      "host": "wd3",
+      "max_pages": 10
+    },
+    {
+      "name": "Applied Materials",
+      "ats": "workday",
+      "tenant": "amat",
+      "site": "External",
+      "host": "wd1",
+      "max_pages": 10
+    },
+    {
+      "name": "Analog Devices",
+      "ats": "workday",
+      "tenant": "analogdevices",
+      "site": "External",
+      "host": "wd1"
+    },
+    {
+      "name": "HP Inc.",
+      "ats": "workday",
+      "tenant": "hp",
+      "site": "externalcareersite",
+      "host": "wd5"
+    },
+    {
+      "name": "Walmart",
+      "ats": "workday",
+      "tenant": "walmart",
+      "site": "WalmartExternal",
+      "host": "wd504"
+    },
+    {
+      "name": "The Aerospace Corporation",
+      "ats": "workday",
+      "tenant": "aero",
+      "site": "external",
+      "host": "wd5",
+      "top": false
+    },
+    {
+      "name": "Entegris",
+      "ats": "workday",
+      "tenant": "entegris",
+      "site": "entegriscareers",
+      "host": "wd1",
+      "top": false
+    },
+    {
+      "name": "Nissan",
+      "ats": "workday",
+      "tenant": "alliance",
+      "site": "nissanjobs",
+      "host": "wd3",
+      "top": false
+    },
+    {
+      "name": "Allegion",
+      "ats": "workday",
+      "tenant": "allegion",
+      "site": "careers",
+      "host": "wd5",
+      "top": false
+    },
+    {
+      "name": "Schweitzer Engineering Laboratories",
+      "ats": "workday",
+      "tenant": "selinc",
+      "site": "SEL",
+      "host": "wd1",
+      "top": false
+    },
+    {
+      "name": "Sierra Nevada Corporation",
+      "ats": "workday",
+      "tenant": "snc",
+      "site": "snc_external_career_site",
+      "host": "wd1",
+      "max_pages": 10,
+      "top": false
+    },
+    {
+      "name": "Vanguard",
+      "ats": "workday",
+      "tenant": "vanguard",
+      "site": "vanguard_external",
       "host": "wd5",
       "top": false
     },
