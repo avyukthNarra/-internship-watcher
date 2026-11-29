@@ -60,3 +60,5 @@ powershell -ExecutionPolicy Bypass -File laptop\install_task.ps1 -NoPassword
 ```
 
 This registers the task with Windows' S4U logon: it runs every 30 minutes whether or not you are signed in, survives reboots, and stores no password. Add `-Disabled` to register it switched off (for example before the database login exists), then enable it later with `Enable-ScheduledTask InternshipWatcherWorkday`.
+
+No admin rights? Use `-LoggedOnOnly` instead of `-NoPassword`: the task runs while you are signed in (an RDP session closed with **Disconnect** stays signed in) and needs no password or elevation, but after a reboot it waits until you sign in again.

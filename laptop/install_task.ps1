@@ -7,6 +7,9 @@ param(
     # Needs an elevated PowerShell (Run as administrator). Internet access works; Windows
     # file shares do not, which this job does not use.
     [switch]$NoPassword,
+    # Run only while you are signed in (an RDP session closed with Disconnect stays signed in).
+    # Needs neither admin rights nor a password; after a reboot it waits until you sign in.
+    [switch]$LoggedOnOnly,
     # Register the task disabled, for example before the database login exists.
     [switch]$Disabled
 )
@@ -20,7 +23,10 @@ if ($Disabled) { $settings.Enabled = $false }
 # Remove the finite repetition duration so the trigger repeats indefinitely.
 $trigger.Repetition.Duration = $null
 $user = "$env:USERDOMAIN\$env:USERNAME"
-if ($NoPassword) {
+if ($LoggedOnOnly) {
+    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+    Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
+} elseif ($NoPassword) {
     $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited
     Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force | Out-Null
 } else {
