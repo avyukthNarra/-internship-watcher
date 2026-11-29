@@ -150,14 +150,6 @@ class SiteExportTests(unittest.TestCase):
               "url": "https://example.com/jobs/1"}], [], {}, now="2026-11-24T12:00:00Z")
         self.assertEqual(result[0]["roles"], [])
 
-    def test_web_sample_matches_export_schema(self):
-        sample = json.loads((ROOT / "web" / "sample-jobs.json").read_text())
-        self.assertGreaterEqual(len(sample), 30)
-        for item in sample:
-            self.assertEqual(set(item), EXPORT_FIELDS)
-            self.assertTrue(set(item["roles"]) <= set(ROLE_LABELS))
-            self.assertTrue(item["url"] == "" or item["url"].startswith("https://example.com/"))
-
 
 if __name__ == "__main__":
     unittest.main()

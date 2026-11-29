@@ -22,7 +22,8 @@ def _timestamp(value):
 
 
 def sync_default_top_companies(cfg):
-    names = [company["name"] for company in cfg.get("companies", [])]
+    # Boards marked "top": false are read for coverage only, not default top companies.
+    names = [company["name"] for company in cfg.get("companies", []) if company.get("top", True)]
     names.extend(cfg.get("simplify", {}).get("company_keywords", []))
     names = list(dict.fromkeys(name for name in names if isinstance(name, str) and name))
     with connect() as conn:

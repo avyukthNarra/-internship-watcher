@@ -470,3 +470,18 @@ class SimplifyCacheTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DefaultTopCompaniesTests(unittest.TestCase):
+    def test_non_top_boards_are_not_default_top_companies(self):
+        import db
+        conn = Mock()
+        conn.__enter__ = Mock(return_value=conn)
+        conn.__exit__ = Mock(return_value=False)
+        cfg = {"companies": [{"name": "Star", "ats": "greenhouse", "board": "s"},
+                             {"name": "Broad", "ats": "greenhouse", "board": "b", "top": False}],
+               "simplify": {"company_keywords": ["google"]}}
+        with patch.object(db, "connect", return_value=conn):
+            db.sync_default_top_companies(cfg)
+        rows = conn.cursor.return_value.executemany.call_args[0][1]
+        self.assertEqual(rows, [("Star",), ("google",)])

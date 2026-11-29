@@ -60,7 +60,9 @@ def main():
         sync_error=None,
     )
     source_records = {
-        url: {key: record[key] for key in ("ok", "error", "failing_since") if key in record}
+        # skipped/last_attempt/retry_at keep the Workday hourly throttle and block cooldown working.
+        url: {key: record[key] for key in ("ok", "error", "failing_since", "skipped", "last_attempt", "retry_at")
+              if key in record}
         for url, record in health["sources"].items()
     }
     health_doc = {
@@ -84,7 +86,9 @@ def main():
         f"({health['stale_failed_sources']} stale); database sync OK."
     )
     for url, record in sorted(source_records.items()):
-        if not record.get("ok"):
+        if record.get("skipped"):
+            print(f"  SKIPPED: {url} — {record.get('error', 'skipped')}")
+        elif not record.get("ok"):
             print(f"  FAILED: {url} — {record.get('error', 'unknown error')}")
     return health_exit_code(health)
 
