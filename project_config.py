@@ -91,6 +91,8 @@ def validate_config(cfg):
         if "webhook_env" in profile and (not isinstance(profile["webhook_env"], str)
                                          or not profile["webhook_env"].startswith("DISCORD_WEBHOOK_")):
             raise ValueError("Profile webhook_env must begin DISCORD_WEBHOOK_")
+    if cfg.get("workday_source", "direct") not in ("direct", "laptop"):
+        raise ValueError("workday_source must be direct or laptop")
     _validate_alert_channels(cfg.get("alert_channels", []))
 
 

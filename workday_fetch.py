@@ -14,7 +14,7 @@ from pathlib import Path
 import watcher
 from job_feeds import board_url, company_board
 from project_config import validate_config
-from workday_results import MAX_RESULTS_BYTES, validate_results
+from workday_results import MAX_RESULTS_BYTES, validate_results, write_results_db
 
 HEARTBEAT_SECONDS = 2 * 3600
 LAPTOP_MAX_PAGES = 5
@@ -148,11 +148,15 @@ def main(argv=None):
     parser.add_argument('--out', type=Path, help='write a local results file')
     parser.add_argument('--push', type=Path, metavar='REPO_DIR', help='publish to a private results clone')
     parser.add_argument('--dry-run', action='store_true', help='fetch and print without writing or pushing')
+    parser.add_argument('--db', action='store_true',
+                        help='write to Supabase public.workday_results using WORKDAY_DATABASE_URL (restricted role)')
     parser.add_argument('--workers', type=int, default=DEFAULT_WORKERS, choices=range(1, MAX_WORKERS + 1),
                         help='companies fetched in parallel (1 = quiet mode)')
     args = parser.parse_args(argv)
-    if not args.out and not args.push and not args.dry_run:
-        parser.error('specify --out, --push, or --dry-run')
+    if not args.out and not args.push and not args.dry_run and not args.db:
+        parser.error('specify --db, --out, --push, or --dry-run')
+    if args.db and not os.environ.get('WORKDAY_DATABASE_URL'):
+        parser.error('--db needs the WORKDAY_DATABASE_URL environment variable')
     config = json.loads(watcher.CONFIG_PATH.read_text(encoding='utf-8'))
     validate_config(config)
     data = collect(config, dry_run=args.dry_run, workers=args.workers)
@@ -165,6 +169,9 @@ def main(argv=None):
             atomic_write(args.out, data)
         if args.push:
             publish(args.push, data)
+        if args.db:
+            write_results_db(os.environ['WORKDAY_DATABASE_URL'], data)
+            print('Wrote Workday results to Supabase')
     return 0
 
 

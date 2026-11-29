@@ -237,6 +237,7 @@ def fetch_ashby(org: str):
 WORKDAY_PAGE_SIZE = 20
 WORKDAY_MAX_PAGES = 2
 WORKDAY_INTERVAL = 3600
+WORKDAY_RESULTS_LOADER = None  # callable(boards) -> validated laptop results, set by pipeline.py
 
 
 def workday_posted_date(value, now=None):
@@ -561,12 +562,19 @@ def discover(cfg):
     workday = [c for c in companies if c["ats"] == "workday"]
     others = [c for c in companies if c["ats"] != "workday"]
     results_path = os.environ.get("WORKDAY_RESULTS")
+    # pipeline.py sets WORKDAY_RESULTS_LOADER to read laptop results from Supabase.
+    use_laptop = results_path is not None or WORKDAY_RESULTS_LOADER is not None
     laptop = None
     if results_path is not None:
         try:
             laptop = read_results(results_path, [company_board(c) for c in workday])
         except (OSError, ValueError, TypeError, UnicodeError):
             pass
+    elif WORKDAY_RESULTS_LOADER is not None and workday:
+        try:
+            laptop = WORKDAY_RESULTS_LOADER([company_board(c) for c in workday])
+        except Exception as exc:  # a missing table, stale row or DB error only skips Workday
+            print(f"[warn] Laptop Workday results unavailable: {type(exc).__name__}")
     blocked = False
     retry_at = max((SOURCE_HEALTH.get(board_url("workday", company_board(c)), {}).get("retry_at", 0) for c in workday), default=0)
     last_attempt = max((SOURCE_HEALTH.get(board_url("workday", company_board(c)), {}).get("last_attempt", 0) for c in workday), default=0)
@@ -576,7 +584,7 @@ def discover(cfg):
         url = board_url("workday", board)
         previous = SOURCE_HEALTH.get(url, {})
         now = time.time()
-        if results_path is not None:
+        if use_laptop:
             result = laptop["boards"].get(board) if laptop else None
             if result and result["ok"]:
                 SOURCE_HEALTH[url] = {"ok": True, "last_success": now}

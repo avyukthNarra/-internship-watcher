@@ -22,7 +22,9 @@ try {
     & git -C $WatcherDir pull --ff-only *>> $log
     if ($LASTEXITCODE -ne 0) { throw 'Watcher git pull failed' }
     "$(Get-Date -Format o) Gaming mode: $gaming (workers $workers)" | Out-File -Append $log
-    & py -3.12 (Join-Path $WatcherDir 'workday_fetch.py') --push $ResultsDir --workers $workers *>> $log
+    # Supabase mode when WORKDAY_DATABASE_URL is set (user environment variable); otherwise git results repo.
+    $target = if ($env:WORKDAY_DATABASE_URL) { @('--db') } else { @('--push', $ResultsDir) }
+    & py -3.12 (Join-Path $WatcherDir 'workday_fetch.py') @target --workers $workers *>> $log
     if ($LASTEXITCODE -ne 0) { throw 'Workday fetch or push failed' }
     "$(Get-Date -Format o) Finished" | Out-File -Append $log
 } catch {

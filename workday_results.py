@@ -36,14 +36,50 @@ def validate_results(data, boards):
     return timestamp
 
 
-def read_results(path, boards, now=None):
-    with Path(path).open('rb') as stream:
-        raw = stream.read(MAX_RESULTS_BYTES + 1)
-    if len(raw) > MAX_RESULTS_BYTES:
-        raise ValueError('Results too large')
-    data = json.loads(raw)
+def check_fresh(data, boards, now=None):
+    """Validate untrusted results and reject anything older than RESULTS_MAX_AGE."""
     timestamp = validate_results(data, boards)
     age = ((now or datetime.now(timezone.utc)) - timestamp).total_seconds()
     if age < 0 or age >= RESULTS_MAX_AGE:
         raise ValueError('Stale results')
     return data
+
+
+def read_results(path, boards, now=None):
+    with Path(path).open('rb') as stream:
+        raw = stream.read(MAX_RESULTS_BYTES + 1)
+    if len(raw) > MAX_RESULTS_BYTES:
+        raise ValueError('Results too large')
+    return check_fresh(json.loads(raw), boards, now)
+
+
+def _connect(url):
+    import psycopg  # only the database paths need it
+    return psycopg.connect(url, prepare_threshold=None, connect_timeout=20)
+
+
+def read_results_db(url, boards, now=None):
+    """Read the laptop's latest results from public.workday_results (one row)."""
+    with _connect(url) as conn:
+        row = conn.execute('select data from public.workday_results where id = 1').fetchone()
+    if row is None:
+        raise ValueError('No laptop results')
+    data = row[0]
+    if len(json.dumps(data)) > MAX_RESULTS_BYTES:
+        raise ValueError('Results too large')
+    return check_fresh(data, boards, now)
+
+
+def write_results_db(url, data):
+    """Upsert the single results row; the laptop's restricted role may write only this table."""
+    from psycopg.types.json import Jsonb
+    raw = json.dumps(data)
+    if len(raw) > MAX_RESULTS_BYTES:
+        raise ValueError('Results too large')
+    with _connect(url) as conn:
+        conn.execute(
+            """insert into public.workday_results (id, fetched_at, data) values (1, %s, %s)
+               on conflict (id) do update set fetched_at = excluded.fetched_at, data = excluded.data,
+                   updated_at = now()""",
+            (data['fetched_at'], Jsonb(data)),
+        )

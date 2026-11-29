@@ -163,3 +163,40 @@ class LaptopPagingAndBackoffTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LaptopDatabaseSourceTests(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(setattr, watcher, "WORKDAY_RESULTS_LOADER", None)
+        watcher.SOURCE_HEALTH.clear()
+        self.cfg = {"companies": [{"name": "NVIDIA", "ats": "workday", "tenant": "nvidia",
+                                   "site": "NVIDIAExternalCareerSite", "host": "wd5"}],
+                    "include_keywords": ["intern"], "terms": [], "simplify": {"enabled": False}}
+        self.board = "nvidia/NVIDIAExternalCareerSite/wd5"
+
+    def test_loader_results_are_used_without_direct_fetch(self):
+        path = "/job/US-CA/Software-Intern_JR1"
+        job = {"id": f"workday:{self.board}:{path}", "title": "Software Intern", "location": "Santa Clara, CA",
+               "url": f"https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite{path}", "posted_date": None}
+        watcher.WORKDAY_RESULTS_LOADER = lambda boards: {"boards": {self.board: {"ok": True, "error": None, "jobs": [job]}}}
+        with patch.object(watcher, "fetch_workday") as direct:
+            found = watcher.discover(self.cfg)
+        direct.assert_not_called()
+        self.assertEqual([j["title"] for j in found], ["Software Intern"])
+
+    def test_loader_failure_skips_workday_quietly(self):
+        def broken(boards):
+            raise RuntimeError("relation does not exist")
+        watcher.WORKDAY_RESULTS_LOADER = broken
+        with patch.object(watcher, "fetch_workday") as direct:
+            found = watcher.discover(self.cfg)
+        direct.assert_not_called()
+        self.assertEqual(list(found), [])
+        record = watcher.SOURCE_HEALTH[watcher.board_url("workday", self.board)]
+        self.assertTrue(record["skipped"])
+        self.assertEqual(record["error"], "laptop results stale")
+
+    def test_workday_source_is_validated(self):
+        from project_config import validate_config
+        with self.assertRaises(ValueError):
+            validate_config({**self.cfg, "workday_source": "cloud"})
