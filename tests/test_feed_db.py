@@ -87,6 +87,15 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:123", "greenhouse:acme:789"])
         self.assertEqual({r[1] for r in rows}, {2})
 
+    def test_job_closed_on_its_board_is_hidden_even_if_a_feed_still_lists_it(self):
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("update public.jobs set closed_at = now() where id = %s", (self.board_copy["id"],))
+        relation = main_feed_relation()
+        rows = self.anon_rows(f"select id from public.{relation}")
+        self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:789"])
+        rows = self.anon_rows("select id from public.top_jobs(45, 24, 0, null, null, null, null)")
+        self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:789"])
+
 
 if __name__ == "__main__":
     unittest.main()
