@@ -19,15 +19,24 @@ if ((Test-Path $log) -and (Get-Item $log).Length -ge 1MB) {
 }
 try {
     "$(Get-Date -Format o) Starting" | Out-File -Append $log
+    # Windows PowerShell 5.1 turns a native command's stderr into error records, which
+    # 'Stop' would treat as fatal (git pull prints "From ..." there). Judge by exit code.
+    $ErrorActionPreference = 'Continue'
     & git -C $WatcherDir pull --ff-only *>> $log
-    if ($LASTEXITCODE -ne 0) { throw 'Watcher git pull failed' }
+    $pullExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($pullExit -ne 0) { throw 'Watcher git pull failed' }
     "$(Get-Date -Format o) Gaming mode: $gaming (workers $workers)" | Out-File -Append $log
     # Supabase mode when WORKDAY_DATABASE_URL is set (user environment variable); otherwise git results repo.
     # Read the saved user variable directly in case the task's environment was not refreshed.
     if (-not $env:WORKDAY_DATABASE_URL) { $env:WORKDAY_DATABASE_URL = [Environment]::GetEnvironmentVariable('WORKDAY_DATABASE_URL', 'User') }
-    $target = if ($env:WORKDAY_DATABASE_URL) { @('--db') } else { @('--push', $ResultsDir) }
+    # [string[]] keeps a single '--db' an array; a bare string would splat as characters.
+    [string[]]$target = if ($env:WORKDAY_DATABASE_URL) { '--db' } else { '--push', $ResultsDir }
+    $ErrorActionPreference = 'Continue'
     & py -3.12 (Join-Path $WatcherDir 'workday_fetch.py') @target --workers $workers *>> $log
-    if ($LASTEXITCODE -ne 0) { throw 'Workday fetch or push failed' }
+    $fetchExit = $LASTEXITCODE
+    $ErrorActionPreference = 'Stop'
+    if ($fetchExit -ne 0) { throw 'Workday fetch or push failed' }
     "$(Get-Date -Format o) Finished" | Out-File -Append $log
 } catch {
     "$(Get-Date -Format o) ERROR: $_" | Out-File -Append $log

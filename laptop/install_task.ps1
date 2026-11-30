@@ -18,7 +18,7 @@ $script = Join-Path $WatcherDir 'laptop\run_workday.ps1'
 $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`" -WatcherDir `"$WatcherDir`" -ResultsDir `"$ResultsDir`""
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) -RepetitionDuration (New-TimeSpan -Days 3650)
-$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -MultipleInstances IgnoreNew
 if ($Disabled) { $settings.Enabled = $false }
 # Remove the finite repetition duration so the trigger repeats indefinitely.
 $trigger.Repetition.Duration = $null
