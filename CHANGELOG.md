@@ -8,6 +8,7 @@ For semver here, a major bump means a breaking change to `config.json`, the stat
 
 ## [Unreleased]
 
+- The website feed shows each job once and hides closed jobs. A new `public.feed_jobs` view keeps one row per job identity (preferring the direct-board row, dated when the job was first seen anywhere) and drops identities closed on their direct board; the main feed and `top_jobs` read it. Needs migration `20261130000000_feed_dedup.sql`.
 - Optional laptop dead-man's switch: when the user environment variable `WORKDAY_HEALTHCHECK_URL` holds a healthchecks.io ping URL, `laptop/run_workday.ps1` pings start, success and failure, so missed or failed Workday runs send an alert.
 - Fixed `laptop/run_workday.ps1` on Windows PowerShell 5.1: `--db` was passed to Python as single characters, and any stderr line from `git pull` or Python aborted the run. Native commands are now judged by exit code. The scheduled task's time limit is 20 minutes (a one-worker gaming-mode run takes about 8), and on Windows 10 21H2+/11 it starts through `conhost --headless` so no console window steals focus from a full-screen game.
 - Laptop Workday results tolerate 5 minutes of clock skew, ignore boards no longer in `config.json`, reject URLs with whitespace or control characters and oversized titles/locations, and require TLS to remote databases. `workday_results.data` is capped at 5 MB in the database, and a server `Retry-After` is capped at 6 hours.
