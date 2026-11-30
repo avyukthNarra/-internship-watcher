@@ -17,8 +17,19 @@ if ((Test-Path $log) -and (Get-Item $log).Length -ge 1MB) {
     }
     Move-Item -Force $log "$log.1"
 }
+# Optional dead-man's switch: a healthchecks.io ping URL in the user environment variable
+# WORKDAY_HEALTHCHECK_URL. It alerts when pings stop (laptop off, signed out, task broken)
+# or a run reports failure. A ping that cannot be sent never fails the run.
+$healthcheck = $env:WORKDAY_HEALTHCHECK_URL
+if (-not $healthcheck) { $healthcheck = [Environment]::GetEnvironmentVariable('WORKDAY_HEALTHCHECK_URL', 'User') }
+function Send-Healthcheck([string]$Suffix) {
+    if (-not $healthcheck) { return }
+    try { Invoke-WebRequest -UseBasicParsing -Method Post -TimeoutSec 10 -Uri ($healthcheck.TrimEnd('/') + $Suffix) | Out-Null }
+    catch { "$(Get-Date -Format o) Healthcheck ping failed: $($_.Exception.Message)" | Out-File -Append $log }
+}
 try {
     "$(Get-Date -Format o) Starting" | Out-File -Append $log
+    Send-Healthcheck '/start'
     # Windows PowerShell 5.1 turns a native command's stderr into error records, which
     # 'Stop' would treat as fatal (git pull prints "From ..." there). Judge by exit code.
     $ErrorActionPreference = 'Continue'
@@ -38,7 +49,9 @@ try {
     $ErrorActionPreference = 'Stop'
     if ($fetchExit -ne 0) { throw 'Workday fetch or push failed' }
     "$(Get-Date -Format o) Finished" | Out-File -Append $log
+    Send-Healthcheck ''
 } catch {
     "$(Get-Date -Format o) ERROR: $_" | Out-File -Append $log
+    Send-Healthcheck '/fail'
     exit 1
 }
