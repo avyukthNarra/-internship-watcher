@@ -56,6 +56,7 @@ Create one or two Discord webhooks and provide their URLs as repository secrets 
 | --- | --- |
 | `DISCORD_WEBHOOK_URL` | General notifications |
 | `DISCORD_WEBHOOK_URL_TOP` | Optional top-company notifications |
+| `DISCORD_WEBHOOK_PRODUCT` | Product channel |
 
 For personal profile webhooks, set the `PERSONAL_WEBHOOKS_JSON` GitHub secret to a JSON object mapping `DISCORD_WEBHOOK_*` environment-variable names to webhook URLs. For example, use a placeholder value such as `{"DISCORD_WEBHOOK_URL_EXAMPLE":"https://discord.com/api/webhooks/REDACTED"}`; never commit a real token. The workflow imports these mappings before running the watcher. A profile's `webhook_env` must start with `DISCORD_WEBHOOK_`. This secret is already exposed by the workflow; adding or changing profiles only requires configuration and the matching secret mapping.
 
@@ -149,7 +150,7 @@ For profiles, use Discord user IDs as keys, for example:
 
 ## Durable state
 
-These files are runtime state. GitHub Actions persists them after each run; local runs write them beside the scripts.
+These files describe the legacy Discord bot in the separate `internship-watcher-discord` repository. The current `pipeline.py` stores health in Supabase and does not use these state files.
 
 | File | Contents |
 | --- | --- |
@@ -159,7 +160,7 @@ These files are runtime state. GitHub Actions persists them after each run; loca
 | `notion_state.json` | Notion database IDs, users, applied cursor, `pending_applied`, and `pending_pins` (private: kept in the `internship-watcher-state` repo) |
 | `health.json` | Last completed scan, source successes/failures, matching and new counts, pending deliveries, parked (given-up) deliveries, sync errors, and the SimplifyJobs ETag cache (an unchanged feed is skipped via HTTP 304, refetched in full at least hourly and whenever filter settings change) (private: kept in the `internship-watcher-state` repo) |
 
-`health.json` is also the run's operational summary: a source failure, pending delivery, or Notion sync error is reported explicitly and retried through durable state. A failing source records `failing_since`. Once it has been down for 5 hours the watcher opens a `source-down` GitHub issue (closed automatically on recovery) and dispatches the `source-doctor.yml` workflow, where Claude investigates and opens a PR updating `config.json`; the run itself still succeeds. A broad outage (more than 5 stale sources, or 10% of sources), pending deliveries, and sync errors fail the run. The source doctor is off unless the repository variable `SOURCE_DOCTOR_ENABLED` is `true`, and it also needs a `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) or `ANTHROPIC_API_KEY` repository secret.
+In the legacy Discord bot, `health.json` is also the operational summary: source failures, pending delivery, and Notion sync errors are reported and retried through durable state. A failing source records `failing_since`; after 5 hours down, the bot opens a `source-down` GitHub issue and dispatches `source-doctor.yml`. These issue and Source Doctor details describe the legacy bot in the separate `internship-watcher-discord` repo. The current `pipeline.py` stores health in Supabase and does not open issues.
 
 ## Local run
 

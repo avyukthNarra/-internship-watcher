@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Fetch Workday at home and optionally publish to a private git clone."""
+"""Fetch Workday at home and write the results to Supabase (public.workday_results)."""
 import argparse
 import json
 import os
-import subprocess
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +15,6 @@ from job_feeds import board_url, company_board
 from project_config import validate_config
 from workday_results import MAX_RESULTS_BYTES, validate_results, write_results_db
 
-HEARTBEAT_SECONDS = 2 * 3600
 LAPTOP_MAX_PAGES = 5
 DEFAULT_WORKERS = 3
 MAX_WORKERS = 4
@@ -91,15 +89,6 @@ def collect(config, *, backoff_path=BACKOFF_PATH, dry_run=False, workers=DEFAULT
     return data
 
 
-def should_publish(data, previous):
-    try:
-        old_time = datetime.fromisoformat(previous['fetched_at'].replace('Z', '+00:00'))
-        new_time = datetime.fromisoformat(data['fetched_at'].replace('Z', '+00:00'))
-        return data['boards'] != previous['boards'] or (new_time - old_time).total_seconds() >= HEARTBEAT_SECONDS
-    except (KeyError, TypeError, ValueError, AttributeError):
-        return True
-
-
 def atomic_write(path, data):
     raw = (json.dumps(data, indent=2, ensure_ascii=False) + '\n').encode('utf-8')
     if len(raw) > MAX_RESULTS_BYTES:
@@ -117,44 +106,17 @@ def atomic_write(path, data):
             os.unlink(name)
 
 
-def git(repo, *args, check=True):
-    return subprocess.run(['git', '-C', str(repo), *args], check=check, text=True, capture_output=True)
-
-
-def publish(repo, data):
-    repo = Path(repo).resolve()
-    path = repo / 'workday_jobs.json'
-    try:
-        previous = json.loads(git(repo, 'show', 'HEAD:workday_jobs.json').stdout)
-    except (subprocess.CalledProcessError, ValueError):
-        previous = None
-    if not should_publish(data, previous):
-        print('No changes or heartbeat due; checking for unpushed commits')
-    else:
-        atomic_write(path, data)
-        git(repo, 'add', '--', 'workday_jobs.json')
-        git(repo, '-c', 'user.name=Workday Laptop', '-c', 'user.email=workday-laptop@users.noreply.github.com', 'commit', '-m', 'Update Workday results')
-    for attempt in range(3):
-        if git(repo, 'push', check=False).returncode == 0:
-            return
-        if attempt < 2:
-            git(repo, 'pull', '--rebase')
-            time.sleep(2 ** attempt)
-    raise RuntimeError('Git push failed after three attempts')
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--out', type=Path, help='write a local results file')
-    parser.add_argument('--push', type=Path, metavar='REPO_DIR', help='publish to a private results clone')
-    parser.add_argument('--dry-run', action='store_true', help='fetch and print without writing or pushing')
+    parser.add_argument('--out', type=Path, help='also write a local results file (debugging)')
+    parser.add_argument('--dry-run', action='store_true', help='fetch and print without writing anything')
     parser.add_argument('--db', action='store_true',
                         help='write to Supabase public.workday_results using WORKDAY_DATABASE_URL (restricted role)')
     parser.add_argument('--workers', type=int, default=DEFAULT_WORKERS, choices=range(1, MAX_WORKERS + 1),
                         help='companies fetched in parallel (1 = quiet mode)')
     args = parser.parse_args(argv)
-    if not args.out and not args.push and not args.dry_run and not args.db:
-        parser.error('specify --db, --out, --push, or --dry-run')
+    if not args.out and not args.dry_run and not args.db:
+        parser.error('specify --db, --out, or --dry-run')
     if args.db and not os.environ.get('WORKDAY_DATABASE_URL'):
         parser.error('--db needs the WORKDAY_DATABASE_URL environment variable')
     config = json.loads(watcher.CONFIG_PATH.read_text(encoding='utf-8'))
@@ -167,8 +129,6 @@ def main(argv=None):
     else:
         if args.out:
             atomic_write(args.out, data)
-        if args.push:
-            publish(args.push, data)
         if args.db:
             write_results_db(os.environ['WORKDAY_DATABASE_URL'], data)
             print('Wrote Workday results to Supabase')
