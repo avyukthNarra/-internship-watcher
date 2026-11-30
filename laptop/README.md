@@ -62,3 +62,13 @@ powershell -ExecutionPolicy Bypass -File laptop\install_task.ps1 -NoPassword
 This registers the task with Windows' S4U logon: it runs every 30 minutes whether or not you are signed in, survives reboots, and stores no password. Add `-Disabled` to register it switched off (for example before the database login exists), then enable it later with `Enable-ScheduledTask InternshipWatcherWorkday`.
 
 No admin rights? Use `-LoggedOnOnly` instead of `-NoPassword`: the task runs while you are signed in (an RDP session closed with **Disconnect** stays signed in) and needs no password or elevation, but after a reboot it waits until you sign in again.
+
+## Missed-run alerts (optional)
+
+Workday is skipped quietly when the laptop stops writing, so add a dead-man's switch:
+
+1. Create a free account at healthchecks.io and add a check with **Period 30 minutes** and **Grace 1 hour**.
+2. Copy its ping URL (`https://hc-ping.com/<uuid>`). Anyone with the URL can ping it, so keep it out of the repo.
+3. On the laptop, add the user environment variable `WORKDAY_HEALTHCHECK_URL` with that URL (Start → "Edit environment variables for your account" → New).
+
+Each run pings `/start`, then the URL on success or `/fail` on error. healthchecks.io emails you when a run fails or when no ping arrives within period plus grace (laptop off, asleep, signed out, or the task broken). A ping that cannot be sent is logged and never fails the run.
