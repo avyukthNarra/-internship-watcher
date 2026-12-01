@@ -190,6 +190,19 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         rows = self.anon_rows("select id from public.top_jobs(45, 24, 0, null, null, null, null)")
         self.assertNotIn((vansh["id"],), rows)
 
+    def test_closed_board_with_ambiguous_candidates_does_not_hide_shortlink(self):
+        vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
+                 "url": "https://go.vansh.nyc/1Im"}
+        second = {**self.board_copy, "id": "greenhouse:acme:124",
+                  "url": "https://boards.greenhouse.io/acme/jobs/124"}
+        db.upsert_jobs([vansh, second], self.feed_seen)
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("update public.jobs set closed_at = now() where id = %s", (self.board_copy["id"],))
+        rows = self.anon_rows(f"select id from public.{main_feed_relation()} where title = 'SWE Intern'")
+        self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:124", vansh["id"]])
+        rows = self.anon_rows("select id from public.top_jobs(45, 24, 0, null, null, null, null)")
+        self.assertIn((vansh["id"],), rows)
+
     def test_closed_shortlink_does_not_hide_matched_open_board(self):
         vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
                  "url": "https://go.vansh.nyc/1Im", "terms": ["Fall 2027", "Summer 2027"]}
