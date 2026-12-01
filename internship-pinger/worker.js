@@ -1,5 +1,13 @@
 const DEFAULT_REPO = "avyukthNarra/-internship-watcher";
 const WORKFLOW = "watch.yml";
+// Each target is "owner/repo:workflow.yml". GitHub's own cron is best effort (runs arrive
+// hours apart), so the worker dispatches every target on its reliable 10-minute schedule.
+const DEFAULT_TARGETS = [
+  "avyukthNarra/-internship-watcher:pipeline.yml",
+  "avyukthNarra/internship-watcher-discord:watch.yml",
+];
+// Owner, repo and workflow file names; none may start with "." (no path traversal).
+const TARGET_PATTERN = /^[A-Za-z0-9-]+\/[A-Za-z0-9_-][A-Za-z0-9_.-]*:[A-Za-z0-9_-][A-Za-z0-9_.-]*\.ya?ml$/;
 const RUNS_PER_REQUEST = 10;
 const STALE_AFTER_MS = 30 * 60 * 1000;
 
@@ -40,9 +48,26 @@ function failureStreak(runs) {
   return count;
 }
 
-async function requestRuns(env, headers) {
-  const repo = env.REPO || DEFAULT_REPO;
-  const url = `https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW}/runs?status=completed&branch=main&per_page=${RUNS_PER_REQUEST}`;
+function parseTargets(env) {
+  // TARGETS (comma-separated) wins; a lone legacy REPO keeps dispatching its watch.yml.
+  const raw = env.TARGETS ? env.TARGETS.split(",")
+    : env.REPO ? [`${env.REPO}:${WORKFLOW}`] : DEFAULT_TARGETS;
+  const targets = [];
+  const invalid = [];
+  for (const entry of raw.map((value) => value.trim()).filter(Boolean)) {
+    if (!TARGET_PATTERN.test(entry)) {
+      invalid.push(entry);
+      continue;
+    }
+    const [repo, workflow] = entry.split(":");
+    targets.push({ repo, workflow, label: `${repo.split("/")[1]}/${workflow}` });
+  }
+  return { targets, invalid };
+}
+
+async function requestRuns(target, headers) {
+  const { repo, workflow } = target;
+  const url = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/runs?status=completed&branch=main&per_page=${RUNS_PER_REQUEST}`;
   let response;
   try {
     response = await fetch(url, { headers, signal: timeoutSignal() });
@@ -68,9 +93,9 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function dispatchWorkflow(env, headers) {
-  const repo = env.REPO || DEFAULT_REPO;
-  const url = `https://api.github.com/repos/${repo}/actions/workflows/${WORKFLOW}/dispatches`;
+async function dispatchWorkflow(target, headers) {
+  const { repo, workflow } = target;
+  const url = `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`;
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -110,41 +135,53 @@ async function deliverAlert(env, content) {
   }
 }
 
-export async function runScheduled(event, env = {}) {
-  const headers = githubHeaders(env);
-  const reminder = isHourlyReminder(event?.scheduledTime ?? new Date().toISOString());
+async function checkTarget(target, headers, now) {
   const problems = [];
+  const name = `**${target.label}**`;
+  const dispatchProblem = await dispatchWorkflow(target, headers);
+  if (dispatchProblem) problems.push(`⚠️ ${name}: ${dispatchProblem}.`);
 
-  const dispatchProblem = await dispatchWorkflow(env, headers);
-  if (dispatchProblem) problems.push(`⚠️ **internship-pinger**: ${dispatchProblem}.`);
-
-  const result = await requestRuns(env, headers);
+  const result = await requestRuns(target, headers);
   if (result.error) {
-    problems.push(`⚠️ **internship-pinger**: ${result.error}.`);
+    problems.push(`⚠️ ${name}: ${result.error}.`);
   } else if (result.runs.length === 0) {
-    problems.push("⚠️ **internship-watcher**: no completed watch.yml runs were found.");
+    problems.push(`⚠️ ${name}: no completed runs were found.`);
   } else {
     const [latest] = result.runs;
     const streak = failureStreak(result.runs);
     if (streak > 0) {
-      problems.push(`⚠️ **internship-watcher**: ${streak} consecutive completed run(s) ` +
+      problems.push(`⚠️ ${name}: ${streak} consecutive completed run(s) ` +
         `are not successful — ${latest.conclusion} — ${latest.html_url || "(no URL)"}.`);
     } else {
-      const age = runAge(latest, scheduledTimestamp(event?.scheduledTime ?? Date.now()));
+      const age = runAge(latest, now);
       if (age !== null && age > STALE_AFTER_MS) {
-        problems.push(`⚠️ **internship-watcher**: latest successful run is ` +
+        problems.push(`⚠️ ${name}: latest successful run is ` +
           `${Math.round(age / 60000)} minutes old — ${latest.html_url || "(no URL)"}.`);
       }
     }
   }
+  return problems;
+}
+
+export async function runScheduled(event, env = {}) {
+  const headers = githubHeaders(env);
+  const reminder = isHourlyReminder(event?.scheduledTime ?? new Date().toISOString());
+  const now = scheduledTimestamp(event?.scheduledTime ?? Date.now());
+  const { targets, invalid } = parseTargets(env);
+  const problems = invalid.map((entry) => `⚠️ **internship-pinger**: ignoring invalid target "${entry}".`);
+  if (!targets.length) problems.push("⚠️ **internship-pinger**: no valid targets are configured.");
+
+  // One target failing never stops the others from being dispatched and checked.
+  const results = await Promise.all(targets.map((target) => checkTarget(target, headers, now)));
+  for (const targetProblems of results) problems.push(...targetProblems);
 
   if (problems.length && reminder) {
     await deliverAlert(env, problems.join("\n"));
   }
-  return { reminder, problems };
+  return { reminder, problems, targets: targets.map((target) => target.label) };
 }
 
-export { DEFAULT_REPO, WORKFLOW, STALE_AFTER_MS, isHourlyReminder, failureStreak };
+export { DEFAULT_REPO, DEFAULT_TARGETS, WORKFLOW, STALE_AFTER_MS, isHourlyReminder, failureStreak, parseTargets };
 
 export default {
   async scheduled(event, env, ctx) {
