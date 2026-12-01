@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 import watcher
 import workday_fetch
 from job_feeds import board_url
-from source_health import build_health, health_exit_code, health_summary
+from source_health import (LAPTOP_RESULTS_ALERT_AFTER, build_health,
+                           health_exit_code, health_summary)
 from workday_results import check_fresh, validate_results
 
 BOARD = 'nvidia/NVIDIAExternalCareerSite/wd5'
@@ -215,6 +216,32 @@ class LaptopDatabaseSourceTests(unittest.TestCase):
         record = watcher.SOURCE_HEALTH[watcher.board_url("workday", self.board)]
         self.assertTrue(record["skipped"])
         self.assertEqual(record["error"], "laptop results stale")
+
+    def test_prolonged_missing_results_alert_in_health_without_failing_pipeline(self):
+        url = "workday:laptop-results"
+        now = watcher.time.time()
+        watcher.SOURCE_HEALTH[url] = {
+            "ok": False, "skipped": True,
+            "laptop_unavailable_since": now - LAPTOP_RESULTS_ALERT_AFTER - 60,
+        }
+        watcher.WORKDAY_RESULTS_LOADER = Mock(side_effect=LookupError("no row"))
+        watcher.discover(self.cfg)
+        health = build_health(
+            watcher.SOURCE_HEALTH, {}, now=now, matching_jobs=0, new_jobs=0,
+            pending_deliveries=0, sync_error=None,
+        )
+        self.assertEqual(health["failed_sources"], 1)
+        self.assertEqual(health["stale_failed_sources"], 1)
+        self.assertEqual(health_exit_code(health), 0)
+        self.assertIn("workday:laptop-results", health_summary(health))
+
+    def test_stale_results_start_alert_clock_after_freshness_window(self):
+        from workday_results import StaleResultsError, check_fresh
+        fetched = datetime.now(timezone.utc) - timedelta(hours=20)
+        with self.assertRaises(StaleResultsError) as raised:
+            check_fresh(sample(fetched), [self.board])
+        self.assertEqual(raised.exception.unavailable_since,
+                         fetched.timestamp() + 3 * 3600)
 
     def test_workday_source_is_validated(self):
         from project_config import validate_config

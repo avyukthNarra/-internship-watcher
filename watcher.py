@@ -560,10 +560,23 @@ def discover(cfg):
     use_laptop = WORKDAY_RESULTS_LOADER is not None
     laptop = None
     if use_laptop and workday:
+        laptop_health_url = "workday:laptop-results"
         try:
             laptop = WORKDAY_RESULTS_LOADER([company_board(c) for c in workday])
+            SOURCE_HEALTH[laptop_health_url] = {"ok": True, "last_success": time.time()}
         except Exception as exc:  # a missing table, stale row or DB error only skips Workday
             print(f"[warn] Laptop Workday results unavailable: {type(exc).__name__}")
+            previous_laptop = SOURCE_HEALTH.get(laptop_health_url, {})
+            unavailable_since = (getattr(exc, "unavailable_since", None)
+                                 or previous_laptop.get("laptop_unavailable_since")
+                                 or time.time())
+            SOURCE_HEALTH[laptop_health_url] = {
+                "ok": False,
+                "skipped": True,
+                "error": "Laptop Workday results unavailable",
+                "laptop_unavailable_since": unavailable_since,
+                "alert_only": True,
+            }
     blocked = False
     retry_at = max((SOURCE_HEALTH.get(board_url("workday", company_board(c)), {}).get("retry_at", 0) for c in workday), default=0)
     last_attempt = max((SOURCE_HEALTH.get(board_url("workday", company_board(c)), {}).get("last_attempt", 0) for c in workday), default=0)

@@ -68,7 +68,8 @@ def main():
     )
     source_records = {
         # skipped/last_attempt/retry_at keep the Workday hourly throttle and block cooldown working.
-        url: {key: record[key] for key in ("ok", "error", "failing_since", "skipped", "last_attempt", "retry_at")
+        url: {key: record[key] for key in ("ok", "error", "failing_since", "skipped", "last_attempt", "retry_at",
+                                           "laptop_unavailable_since", "alert_only")
               if key in record}
         for url, record in health["sources"].items()
     }

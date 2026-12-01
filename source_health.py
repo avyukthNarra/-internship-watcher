@@ -1,6 +1,7 @@
 """Build and format scan health without performing network or state writes."""
 
 SOURCE_ALERT_AFTER = 5 * 3600
+LAPTOP_RESULTS_ALERT_AFTER = 12 * 3600
 # One dead board gets a GitHub issue, not a failed run. Either limit counts as a broad outage.
 MAX_STALE_SOURCES = 5
 BROAD_OUTAGE_FRACTION = 0.10  # stale share of sources that counts as an outage
@@ -10,6 +11,15 @@ def build_health(sources, previous_sources, *, now, matching_jobs, new_jobs,
                  pending_deliveries, sync_error, dead_deliveries=0):
     sources = {url: dict(record) for url, record in sources.items()}
     for url, source in sources.items():
+        unavailable_since = source.get("laptop_unavailable_since")
+        if unavailable_since is not None:
+            source["ok"] = False
+            if now - unavailable_since >= LAPTOP_RESULTS_ALERT_AFTER:
+                source.pop("skipped", None)
+                source["alert_only"] = True
+                source["failing_since"] = unavailable_since
+            else:
+                source["skipped"] = True
         if source.get("skipped"):
             source.pop("failing_since", None)
             if previous_sources.get(url, {}).get("issue"):
@@ -62,6 +72,12 @@ def health_exit_code(health):
     """Stale sources are tracked as issues and shown in the summary; a broad outage
     (more than MAX_STALE_SOURCES, or BROAD_OUTAGE_FRACTION of sources), stuck
     deliveries, or a sync error fail the run."""
-    stale, total = health["stale_failed_sources"], health["successful_sources"] + health["failed_sources"]
+    alert_only = [source for source in health["sources"].values() if source.get("alert_only")]
+    stale = health["stale_failed_sources"] - sum(
+        not source.get("ok") and not source.get("skipped")
+        and health["last_completed_scan"] - source.get("failing_since", health["last_completed_scan"]) >= SOURCE_ALERT_AFTER
+        for source in alert_only
+    )
+    total = health["successful_sources"] + health["failed_sources"] - len(alert_only)
     broad_outage = stale > MAX_STALE_SOURCES or (bool(total) and stale / total >= BROAD_OUTAGE_FRACTION)
     return int(broad_outage or bool(health["sync_error"] or health["pending_deliveries"]))

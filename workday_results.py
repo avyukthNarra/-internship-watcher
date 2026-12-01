@@ -11,6 +11,14 @@ CLOCK_SKEW = 300  # tolerate a laptop clock a few minutes ahead of the runner
 MAX_FIELD_CHARS = 500
 
 
+class StaleResultsError(ValueError):
+    """Results failed the freshness check; retain their age for health reporting."""
+    def __init__(self, fetched_at):
+        self.fetched_at = fetched_at
+        self.unavailable_since = fetched_at.timestamp() + RESULTS_MAX_AGE
+        super().__init__('Stale results')
+
+
 def validate_results(data, boards):
     if not isinstance(data, dict) or set(data) != {'schema', 'fetched_at', 'boards'} or type(data['schema']) is not int or data['schema'] != 1:
         raise ValueError('Invalid results envelope')
@@ -49,8 +57,10 @@ def check_fresh(data, boards, now=None):
     """Validate untrusted results and reject anything older than RESULTS_MAX_AGE."""
     timestamp = validate_results(data, boards)
     age = ((now or datetime.now(timezone.utc)) - timestamp).total_seconds()
-    if age < -CLOCK_SKEW or age >= RESULTS_MAX_AGE:
+    if age < -CLOCK_SKEW:
         raise ValueError('Stale results')
+    if age >= RESULTS_MAX_AGE:
+        raise StaleResultsError(timestamp)
     return data
 
 
