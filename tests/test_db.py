@@ -128,6 +128,21 @@ class JobsDatabaseTests(unittest.TestCase):
         self.assertIsNone(rows["simplify:3"])
         self.assertIsNone(rows["greenhouse:acme:4"])
 
+    def test_successful_feed_closes_missing_and_guards_large_drops(self):
+        now = datetime(2026, 11, 25, tzinfo=timezone.utc)
+        jobs = [self.job(id=f"simplify:{i}", source="simplify") for i in range(4)]
+        db.upsert_jobs(jobs, now)
+        db.close_missing_feed_jobs({"simplify": {"simplify:0"}}, now)
+        with psycopg.connect(TEST_URL) as conn:
+            self.assertEqual(conn.execute("select count(*) from public.jobs where closed_at is not null").fetchone()[0], 0)
+        db.close_missing_feed_jobs({"simplify": set()}, now)
+        with psycopg.connect(TEST_URL) as conn:
+            self.assertEqual(conn.execute("select count(*) from public.jobs where closed_at is not null").fetchone()[0], 0)
+        db.close_missing_feed_jobs({"simplify": {"simplify:0", "simplify:1"}}, now)
+        with psycopg.connect(TEST_URL) as conn:
+            closed = {row[0] for row in conn.execute("select id from public.jobs where closed_at is not null")}
+        self.assertEqual(closed, {"simplify:2", "simplify:3"})
+
     def test_default_top_company_sync_replaces_table(self):
         db.sync_default_top_companies({
             "companies": [{"name": "Acme"}, {"name": "Beta"}],
