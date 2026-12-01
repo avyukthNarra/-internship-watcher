@@ -8,7 +8,11 @@ create view public.feed_jobs
   with (security_invoker = true)
 as
 select distinct on (j.identity)
-       j.id, j.identity, j.company, j.title, j.location, j.url, j.terms,
+       j.id, j.identity, j.company, j.title, j.location, j.url,
+       -- Direct boards store no season terms, so merge them from every copy.
+       coalesce((select array_agg(distinct t order by t)
+                   from public.jobs x cross join lateral unnest(x.terms) as t
+                  where x.identity = j.identity), '{}'::text[]) as terms,
        j.source, j.category,
        min(j.first_seen) over (partition by j.identity) as first_seen
   from public.jobs j

@@ -56,7 +56,8 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         # The aggregate feed lists the posting first; the direct board picks it up a day later.
         self.feed_copy = {**base, "id": "simplify:abc", "source": "simplify",
                           "url": BOARD_URL + "?utm_source=Simplify&ref=Simplify"}
-        self.board_copy = {**base, "id": "greenhouse:acme:123", "url": BOARD_URL}
+        # Direct boards carry no season terms; only the aggregate feed knows "Summer 2027".
+        self.board_copy = {**base, "id": "greenhouse:acme:123", "url": BOARD_URL, "terms": []}
         other = {**base, "id": "greenhouse:acme:789", "title": "Data Intern",
                  "url": "https://boards.greenhouse.io/acme/jobs/789"}
         closed = {**base, "id": "greenhouse:acme:456", "title": "Closed Intern",
@@ -86,6 +87,15 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         rows = self.anon_rows("select id, total_count from public.top_jobs(45, 24, 0, null, null, null, null)")
         self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:123", "greenhouse:acme:789"])
         self.assertEqual({r[1] for r in rows}, {2})
+
+    def test_shown_row_keeps_terms_from_every_copy(self):
+        relation = main_feed_relation()
+        rows = self.anon_rows(
+            f"select id from public.{relation} where terms @> array['Summer 2027']::text[] order by id")
+        self.assertEqual([r[0] for r in rows], ["greenhouse:acme:123", "greenhouse:acme:789"])
+        rows = self.anon_rows(
+            "select id, terms from public.top_jobs(45, 24, 0, null, 'Summer 2027', null, null) order by id")
+        self.assertEqual(rows, [("greenhouse:acme:123", ["Summer 2027"]), ("greenhouse:acme:789", ["Summer 2027"])])
 
     def test_job_closed_on_its_board_is_hidden_even_if_a_feed_still_lists_it(self):
         with psycopg.connect(TEST_URL, autocommit=True) as conn:
