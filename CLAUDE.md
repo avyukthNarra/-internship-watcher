@@ -4,7 +4,7 @@
 
 This repository runs a website data pipeline. `pipeline.py` uses `watcher.discover()` to read configured company boards and feeds, then syncs jobs and source health to Supabase. The GitHub `*/10` schedule is best effort and must not be documented as a ten-minute guarantee. The Discord bot lives in the separate legacy repository `avyukthNarra/internship-watcher-discord`.
 
-The `internship-pinger` Cloudflare Worker code remains in this repository for the legacy Discord bot. It is separate from the Supabase pipeline; do not assume its current `watch.yml` target is part of this repo's deployment.
+The `internship-pinger` Cloudflare Worker dispatches this repo's `pipeline.yml` and the legacy Discord bot's `watch.yml` (`internship-watcher-discord`) every 10 minutes, and alerts on failed or stale runs for each. GitHub's `schedule:` trigger is only a best-effort fallback. Targets are configurable with `TARGETS`; check what is deployed before assuming the Worker is live.
 
 ## Architecture facts
 
