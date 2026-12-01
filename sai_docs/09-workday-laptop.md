@@ -12,4 +12,6 @@ Setup:
 
 After a block, the laptop stops requesting Workday and backs off for at least 30 minutes, doubling consecutive cooldowns up to six hours and honoring longer Retry-After values. If the Supabase row is missing, malformed, or stale, Workday is skipped with informational health status and no source-down alert. If the laptop is off or a board fetch fails, those boards are skipped; aggregate feeds still cover most postings. Check the laptop log, scheduled task, network, and recent successful Supabase write.
 
+A board that reaches its page cap does not close unseen Workday jobs on that scan. If it consistently hits the cap, its jobs will never close through that board; raise its laptop `max_pages` in `config.json` (up to 10) so scans can complete. Direct scans remain limited to two pages.
+
 The legacy Discord bot (`internship-watcher-discord`) is a separate application and does not use this pipeline's Supabase Workday results.

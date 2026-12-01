@@ -8,7 +8,7 @@ For semver here, a major bump means a breaking change to `config.json`, the stat
 
 ## [Unreleased]
 
-- Workday scans no longer close unseen jobs when a board hits its page cap; fetched jobs still update, and direct scans honor per-board `max_pages`. Legacy laptop results without completeness metadata defer closures until a fresh scan.
+- Workday scans no longer close unseen jobs when a board hits its page cap; fetched jobs still update. A board consistently reaching its cap will not close jobs; raise its laptop `max_pages` when needed. Direct scans retain their two-page limit. Legacy laptop results without completeness metadata defer closures until a fresh scan.
 
 - The website feed shows each job once and hides closed jobs. A new `public.feed_jobs` view keeps one row per job identity (preferring the direct-board row, dated when the job was first seen anywhere, with season terms merged from every copy) and drops identities closed on their direct board; the main feed and `top_jobs` read it. Needs migration `20261130000000_feed_dedup.sql`.
 - Removed the git results-repository Workday handoff (`workday_fetch.py --push`, the `WORKDAY_RESULTS` file override and `run_workday.ps1`'s git fallback); Supabase is the only laptop path. `--out` and `--dry-run` remain for debugging, and `-ResultsDir` is accepted but ignored so already-installed tasks keep starting. Removed the unused `norm_key()` helper. Docs now describe Supabase as the only Workday path, and `sai_docs` written for the legacy bot are marked historical.

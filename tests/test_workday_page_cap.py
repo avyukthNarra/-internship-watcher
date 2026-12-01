@@ -59,7 +59,7 @@ class WorkdayPageCapTests(unittest.TestCase):
                      patch.object(watcher.requests, 'post', side_effect=response) as post, \
                      patch.object(watcher.time, 'sleep'):
                     self.assertEqual(pipeline.main(), 0)
-                self.assertEqual(post.call_count, 0 if laptop else 1)
+                self.assertEqual(post.call_count, 0 if laptop else watcher.WORKDAY_MAX_PAGES)
                 self.assertTrue(save.call_args.args[0]['sources'][watcher.board_url('workday', BOARD)]['truncated'])
                 self.assertIn(f'workday:{BOARD}:/job/A/0', open_ids)
                 self.assertIn(past_cap, open_ids)
@@ -95,3 +95,55 @@ class WorkdayPageCapTests(unittest.TestCase):
             self.assertEqual(pipeline.main(), 0)
         self.assertIn(f'workday:{BOARD}', close.call_args.args[0])
         self.assertIn('last_attempt', save.call_args.args[0]['sources'][watcher.board_url('workday', BOARD)])
+
+    def test_complete_run_after_capped_run_closes_missing_jobs(self):
+        postings = [{'externalPath': f'/job/A/{i}', 'title': 'Intern', 'locationsText': 'USA'}
+                    for i in range(41)]
+        for laptop in (False, True):
+            with self.subTest(laptop=laptop):
+                watcher.SOURCE_HEALTH.clear()
+                watcher.WORKDAY_RESULTS_LOADER = None
+                cfg = {**CFG, **({'workday_source': 'laptop'} if laptop else {})}
+                state = {}
+                run = [0]
+                def response(*args, **kwargs):
+                    offset = kwargs['json']['offset']
+                    items = postings[offset:offset + 20] if run[0] == 0 else []
+                    return Mock(status_code=200, headers={}, json=lambda: {
+                        'total': 41 if run[0] == 0 else 0, 'jobPostings': items})
+                def load_results(url, boards):
+                    return {'boards': {BOARD: {'ok': True, 'error': None, 'jobs': [],
+                                                'truncated': run[0] == 0}}}
+                def save_health(value):
+                    state.clear()
+                    state.update(value)
+                with patch.object(pipeline.CONFIG_PATH.__class__, 'read_text', return_value=json.dumps(cfg)), \
+                     patch.object(pipeline.state_db, 'load_health', side_effect=lambda: dict(state)), \
+                     patch.object(pipeline.state_db, 'save_health', side_effect=save_health), \
+                     patch.object(pipeline.db, 'sync_default_top_companies'), \
+                     patch.object(pipeline.db, 'upsert_jobs', return_value=set()), \
+                     patch.object(pipeline.db, 'close_missing_jobs') as close, \
+                     patch.object(workday_results, 'read_results_db', side_effect=load_results), \
+                     patch.dict('os.environ', {'DATABASE_URL': 'unused'}), \
+                     patch.object(watcher.requests, 'post', side_effect=response), \
+                     patch.object(watcher.time, 'sleep'), \
+                     patch.object(watcher.time, 'time', side_effect=lambda: 10000 + run[0] * 7200):
+                    pipeline.main()
+                    self.assertNotIn(f'workday:{BOARD}', close.call_args.args[0])
+                    run[0] = 1
+                    pipeline.main()
+                    self.assertIn(f'workday:{BOARD}', close.call_args.args[0])
+                    self.assertFalse(state['sources'][watcher.board_url('workday', BOARD)].get('truncated', False))
+
+    def test_new_attempt_does_not_retain_old_truncation_on_failure(self):
+        url = watcher.board_url('workday', BOARD)
+        for laptop in (False, True):
+            with self.subTest(laptop=laptop):
+                watcher.SOURCE_HEALTH.clear()
+                watcher.SOURCE_HEALTH[url] = {'ok': True, 'truncated': True}
+                cfg = {**CFG, **({'workday_source': 'laptop'} if laptop else {})}
+                with patch.object(watcher, 'WORKDAY_RESULTS_LOADER', (lambda boards: {'boards': {}}) if laptop else None), \
+                     patch.object(watcher.requests, 'post', return_value=Mock(status_code=503, headers={})), \
+                     patch.object(watcher.time, 'sleep'):
+                    watcher.discover(cfg)
+                self.assertNotIn('truncated', watcher.SOURCE_HEALTH[url])

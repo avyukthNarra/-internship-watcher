@@ -256,7 +256,8 @@ def fetch_workday(board, max_pages=WORKDAY_MAX_PAGES, page_delay=0.3):
     """Fetch up to max_pages relevance-ranked Workday pages, or fail the source."""
     tenant, site, host = board.split("/")
     url = board_url("workday", board)
-    previous = dict(SOURCE_HEALTH.get(url, {}))
+    previous = {k: v for k, v in SOURCE_HEALTH.get(url, {}).items() if k != "truncated"}
+    SOURCE_HEALTH[url] = dict(previous)
     jobs = []
     paths = set()
     total = None
@@ -547,8 +548,7 @@ def discover(cfg):
         try:
             fetcher = ATS_FETCHERS[c["ats"]]
             board = company_board(c)
-            return c, (fetcher(board, max_pages=c.get("max_pages", WORKDAY_MAX_PAGES))
-                       if c["ats"] == "workday" else fetcher(board))
+            return c, fetcher(board)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             SOURCE_HEALTH[board_url(c["ats"], company_board(c))] = {
                 "ok": False, "error": type(exc).__name__}
@@ -572,7 +572,7 @@ def discover(cfg):
         nonlocal blocked
         board = company_board(c)
         url = board_url("workday", board)
-        previous = SOURCE_HEALTH.get(url, {})
+        previous = {k: v for k, v in SOURCE_HEALTH.get(url, {}).items() if k != "truncated"}
         now = time.time()
         if use_laptop:
             result = laptop["boards"].get(board) if laptop else None
