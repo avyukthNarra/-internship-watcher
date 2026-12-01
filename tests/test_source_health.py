@@ -1,7 +1,8 @@
 import copy
 import unittest
 
-from source_health import (MAX_STALE_SOURCES, SOURCE_ALERT_AFTER, build_health,
+from source_health import (LAPTOP_RESULTS_ALERT_AFTER, MAX_STALE_SOURCES,
+                           SOURCE_ALERT_AFTER, build_health,
                            health_exit_code, health_summary)
 
 
@@ -64,4 +65,38 @@ class SourceHealthTests(unittest.TestCase):
     def test_unpolled_sources_do_not_remain_stale(self):
         health = self.health({}, {"removed": {"ok": False, "failing_since": 1}})
         self.assertEqual(health["sources"], {})
+        self.assertEqual(health_exit_code(health), 0)
+
+    def test_prolonged_laptop_results_staleness_is_visible_but_nonfatal(self):
+        now = LAPTOP_RESULTS_ALERT_AFTER + 100
+        health = build_health(
+            {"workday:laptop-results": {
+                "ok": False, "skipped": True,
+                "laptop_unavailable_since": 100,
+                "alert_only": True,
+                "error": "Laptop Workday results unavailable",
+            }},
+            {}, now=now, matching_jobs=0, new_jobs=0,
+            pending_deliveries=0, sync_error=None,
+        )
+        self.assertEqual(health["failed_sources"], 1)
+        self.assertEqual(health["stale_failed_sources"], 1)
+        self.assertEqual(health_exit_code(health), 0)
+        self.assertIn("workday:laptop-results", health_summary(health))
+
+    def test_recent_laptop_results_staleness_remains_a_quiet_skip(self):
+        health = build_health(
+            {"workday:laptop-results": {
+                "ok": False, "skipped": True,
+                "laptop_unavailable_since": 100,
+                "alert_only": True,
+                "error": "Laptop Workday results unavailable",
+            }},
+            {}, now=100 + LAPTOP_RESULTS_ALERT_AFTER - 1,
+            matching_jobs=0, new_jobs=0, pending_deliveries=0,
+            sync_error=None,
+        )
+        self.assertEqual(health["failed_sources"], 0)
+        self.assertEqual(health["skipped_sources"], 1)
+        self.assertEqual(health["stale_failed_sources"], 0)
         self.assertEqual(health_exit_code(health), 0)
