@@ -106,6 +106,28 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         rows = self.anon_rows("select id from public.top_jobs(45, 24, 0, null, null, null, null)")
         self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:123", "greenhouse:acme:789"])
 
+    def test_vansh_shortlink_merges_with_board_and_preserves_terms(self):
+        vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
+                 "url": "https://go.vansh.nyc/1Im", "terms": ["Fall 2027"]}
+        db.upsert_jobs([vansh], self.feed_seen - timedelta(days=1))
+        relation = main_feed_relation()
+        rows = self.anon_rows(f"select id, url, terms, first_seen from public.{relation} where title = 'SWE Intern'")
+        self.assertEqual(rows, [(self.board_copy["id"], BOARD_URL,
+                                 ["Fall 2027", "Summer 2027"], self.feed_seen - timedelta(days=1))])
+        rows = self.anon_rows("select id, terms, total_count from public.top_jobs(45, 24, 0, null, 'Fall 2027', null, null)")
+        self.assertEqual(rows, [(self.board_copy["id"], ["Fall 2027", "Summer 2027"], 1)])
+
+    def test_ambiguous_shortlink_does_not_merge_distinct_board_ids(self):
+        second = {**self.board_copy, "id": "greenhouse:acme:124",
+                  "url": "https://boards.greenhouse.io/acme/jobs/124"}
+        vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
+                 "url": "https://go.vansh.nyc/1Im"}
+        db.upsert_jobs([second, vansh], self.board_seen)
+        relation = main_feed_relation()
+        rows = self.anon_rows(f"select id from public.{relation} where title = 'SWE Intern'")
+        self.assertEqual(sorted(r[0] for r in rows),
+                         ["greenhouse:acme:123", "greenhouse:acme:124", "vanshb03:short"])
+
     def test_job_closed_on_its_board_is_hidden_even_if_a_feed_still_lists_it(self):
         with psycopg.connect(TEST_URL, autocommit=True) as conn:
             conn.execute("update public.jobs set closed_at = now() where id = %s", (self.board_copy["id"],))
