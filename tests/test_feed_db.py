@@ -108,7 +108,7 @@ class FeedDedupDatabaseTests(unittest.TestCase):
 
     def test_vansh_shortlink_merges_with_board_and_preserves_terms(self):
         vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
-                 "url": "https://go.vansh.nyc/1Im", "terms": ["Fall 2027"]}
+                 "url": "https://go.vansh.nyc/1Im", "terms": ["Fall 2027", "Summer 2027"]}
         db.upsert_jobs([vansh], self.feed_seen - timedelta(days=1))
         relation = main_feed_relation()
         rows = self.anon_rows(f"select id, url, terms, first_seen from public.{relation} where title = 'SWE Intern'")
@@ -127,6 +127,31 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         rows = self.anon_rows(f"select id from public.{relation} where title = 'SWE Intern'")
         self.assertEqual(sorted(r[0] for r in rows),
                          ["greenhouse:acme:123", "greenhouse:acme:124", "vanshb03:short"])
+
+    def test_incompatible_seasons_are_not_merged(self):
+        vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
+                 "url": "https://go.vansh.nyc/1Im", "terms": ["Fall 2027"]}
+        db.upsert_jobs([vansh], self.feed_seen)
+        rows = self.anon_rows(f"select id from public.{main_feed_relation()} where title = 'SWE Intern'")
+        self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:123", "vanshb03:short"])
+
+    def test_vansh_can_match_a_simplify_only_identity(self):
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("delete from public.jobs where id = %s", (self.board_copy["id"],))
+        vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
+                 "url": "https://go.vansh.nyc/1Im"}
+        db.upsert_jobs([vansh], self.feed_seen)
+        rows = self.anon_rows(f"select id from public.{main_feed_relation()} where title = 'SWE Intern'")
+        self.assertEqual(rows, [(self.feed_copy["id"],)])
+
+    def test_multiple_shortlinks_do_not_collapse_an_ambiguous_match(self):
+        vansh = {**self.feed_copy, "id": "vanshb03:short", "source": "vanshb03",
+                 "url": "https://go.vansh.nyc/1Im"}
+        another = {**vansh, "id": "vanshb03:other", "url": "https://go.vansh.nyc/2Im"}
+        db.upsert_jobs([vansh, another], self.feed_seen)
+        rows = self.anon_rows(f"select id from public.{main_feed_relation()} where title = 'SWE Intern'")
+        self.assertEqual(sorted(r[0] for r in rows),
+                         ["greenhouse:acme:123", "vanshb03:other", "vanshb03:short"])
 
     def test_job_closed_on_its_board_is_hidden_even_if_a_feed_still_lists_it(self):
         with psycopg.connect(TEST_URL, autocommit=True) as conn:
