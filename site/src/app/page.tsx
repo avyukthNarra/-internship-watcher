@@ -42,7 +42,7 @@ export default async function Home({ searchParams }: { searchParams: SearchParam
       count = result.data[0]?.total_count ?? 0;
     }
   } else if (!feedError) {
-    let request = supabase.from("jobs").select("id,company,title,location,url,terms,source,category,first_seen", { count: "exact" })
+    let request = supabase.from("feed_jobs").select("id,company,title,location,url,terms,source,category,first_seen", { count: "exact" })
       .gte("first_seen", new Date(Date.now() - 45 * 24 * 60 * 60 * 1000).toISOString())
       .order("first_seen", { ascending: false }).order("id", { ascending: true })
       .range(offset, offset + PAGE_SIZE - 1);
