@@ -1,4 +1,3 @@
-import copy
 import json
 import tempfile
 import unittest
@@ -10,7 +9,7 @@ import watcher
 import workday_fetch
 from job_feeds import board_url
 from source_health import build_health, health_exit_code, health_summary
-from workday_results import read_results, validate_results
+from workday_results import check_fresh, validate_results
 
 BOARD = 'nvidia/NVIDIAExternalCareerSite/wd5'
 COMPANY = {'name': 'NVIDIA', 'ats': 'workday', 'tenant': 'nvidia', 'site': 'NVIDIAExternalCareerSite', 'host': 'wd5'}
@@ -49,21 +48,24 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(post.call_count, 1)
         self.assertTrue(watcher.SOURCE_HEALTH[board_url('workday', BOARD)]['skipped'])
 
-    def test_file_fresh_stale_malformed_and_hostile(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'jobs.json'
-            with patch.dict('os.environ', {'WORKDAY_RESULTS': str(path)}), patch.object(watcher.requests, 'post') as post:
-                path.write_text(json.dumps(sample()))
-                self.assertEqual(len(watcher.discover(CFG)), 1)
-                for data in (sample(datetime.now(timezone.utc)-timedelta(hours=3)), {'schema': 1}, sample()):
-                    if 'boards' in data and data['fetched_at'] > (datetime.now(timezone.utc)-timedelta(hours=1)).isoformat():
-                        data['boards'][BOARD]['jobs'][0]['url'] = 'https://nvidia.wd5.myworkdayjobs.com.evil.test/job/A'
-                    path.write_text(json.dumps(data))
-                    self.assertEqual(watcher.discover(CFG), [])
-                    self.assertTrue(watcher.SOURCE_HEALTH[board_url('workday', BOARD)]['skipped'])
-                path.unlink()
+    def test_loader_fresh_stale_malformed_hostile_and_missing(self):
+        current = {}
+        def loader(boards):
+            if 'data' not in current:
+                raise LookupError('no row')  # e.g. the laptop has not written yet
+            return check_fresh(json.loads(json.dumps(current['data'])), boards)
+        with patch.object(watcher, 'WORKDAY_RESULTS_LOADER', loader), patch.object(watcher.requests, 'post') as post:
+            current['data'] = sample()
+            self.assertEqual(len(watcher.discover(CFG)), 1)
+            for data in (sample(datetime.now(timezone.utc)-timedelta(hours=3)), {'schema': 1}, sample()):
+                if 'boards' in data and data['fetched_at'] > (datetime.now(timezone.utc)-timedelta(hours=1)).isoformat():
+                    data['boards'][BOARD]['jobs'][0]['url'] = 'https://nvidia.wd5.myworkdayjobs.com.evil.test/job/A'
+                current['data'] = data
                 self.assertEqual(watcher.discover(CFG), [])
-                post.assert_not_called()
+                self.assertTrue(watcher.SOURCE_HEALTH[board_url('workday', BOARD)]['skipped'])
+            del current['data']
+            self.assertEqual(watcher.discover(CFG), [])
+            post.assert_not_called()
 
     def test_results_tolerate_skew_and_removed_boards(self):
         from workday_results import check_fresh
@@ -96,26 +98,19 @@ class HandoffTests(unittest.TestCase):
             watcher.discover(CFG)
         self.assertTrue(watcher.SOURCE_HEALTH[board_url('workday', BOARD)]['skipped'])
 
-    def test_collect_schema_and_heartbeat(self):
+    def test_collect_schema_and_out_file(self):
         response = Mock(status_code=200, headers={}, json=lambda: {'total': 0, 'jobPostings': []})
         with patch.object(watcher.requests, 'post', return_value=response):
             data = workday_fetch.collect(CFG)
         validate_results(data, [BOARD])
-        old = copy.deepcopy(data)
-        self.assertFalse(workday_fetch.should_publish(data, old))
-        old['fetched_at'] = (datetime.now(timezone.utc)-timedelta(hours=6)).isoformat()
-        self.assertTrue(workday_fetch.should_publish(data, old))
-        old = copy.deepcopy(data); old['boards'][BOARD]['ok'] = False
-        self.assertTrue(workday_fetch.should_publish(data, old))
-        with tempfile.TemporaryDirectory() as tmp, patch.object(workday_fetch, 'git') as git:
-            git.return_value = Mock(stdout=json.dumps(data), returncode=0)
-            workday_fetch.publish(tmp, data)
-            self.assertFalse(any('commit' in call.args for call in git.call_args_list))
-            self.assertTrue(any('push' in call.args for call in git.call_args_list))
-            git.reset_mock(); git.return_value = Mock(stdout=json.dumps(old), returncode=0)
-            workday_fetch.publish(tmp, data)
-            self.assertTrue(any('commit' in call.args for call in git.call_args_list))
-            self.assertEqual(json.loads((Path(tmp)/'workday_jobs.json').read_text()), data)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'out' / 'workday_jobs.json'
+            workday_fetch.atomic_write(path, data)
+            self.assertEqual(json.loads(path.read_text()), data)
+
+    def test_cli_rejects_removed_push_option(self):
+        with self.assertRaises(SystemExit), patch('sys.stderr'):
+            workday_fetch.main(['--push', 'somewhere'])
 
 
 class LaptopPagingAndBackoffTests(unittest.TestCase):

@@ -1,6 +1,7 @@
 param(
     [string]$WatcherDir = (Split-Path $PSScriptRoot -Parent),
-    [string]$ResultsDir = (Join-Path (Split-Path $PSScriptRoot -Parent) '..\internship-watcher-workday')
+    # Ignored. Kept so tasks registered before the git results handoff was removed still start.
+    [string]$ResultsDir
 )
 $ErrorActionPreference = 'Stop'
 # Gaming mode: while VALORANT (or another listed game) runs, fetch one company at a
@@ -38,13 +39,12 @@ try {
     $ErrorActionPreference = 'Stop'
     if ($pullExit -ne 0) { throw 'Watcher git pull failed' }
     "$(Get-Date -Format o) Gaming mode: $gaming (workers $workers)" | Out-File -Append $log
-    # Supabase mode when WORKDAY_DATABASE_URL is set (user environment variable); otherwise git results repo.
+    # Results go to Supabase through WORKDAY_DATABASE_URL (user environment variable).
     # Read the saved user variable directly in case the task's environment was not refreshed.
     if (-not $env:WORKDAY_DATABASE_URL) { $env:WORKDAY_DATABASE_URL = [Environment]::GetEnvironmentVariable('WORKDAY_DATABASE_URL', 'User') }
-    # [string[]] keeps a single '--db' an array; a bare string would splat as characters.
-    [string[]]$target = if ($env:WORKDAY_DATABASE_URL) { '--db' } else { '--push', $ResultsDir }
+    if (-not $env:WORKDAY_DATABASE_URL) { throw 'WORKDAY_DATABASE_URL is not set (see laptop/README.md)' }
     $ErrorActionPreference = 'Continue'
-    & py -3.12 (Join-Path $WatcherDir 'workday_fetch.py') @target --workers $workers *>> $log
+    & py -3.12 (Join-Path $WatcherDir 'workday_fetch.py') --db --workers $workers *>> $log
     $fetchExit = $LASTEXITCODE
     $ErrorActionPreference = 'Stop'
     if ($fetchExit -ne 0) { throw 'Workday fetch or push failed' }
