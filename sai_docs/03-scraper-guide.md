@@ -1,5 +1,7 @@
 # How the scraper works, and how to extend it
 
+> Historical (November 2026): written for the legacy watch.yml / state-file bot. The current pipeline is pipeline.py writing to Supabase; see CLAUDE.md.
+
 ## One run, start to finish
 
 `python watcher.py` (`watcher.main`) does this, in order:

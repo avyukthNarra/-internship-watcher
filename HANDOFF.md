@@ -40,10 +40,13 @@ Last updated 2026-11-29. The design is in `dbplan.md`; this file is the to-do li
 
 ## Known issues from the PR #19 review (parked)
 
-1. **Duplicate jobs on the site.** The same posting stored from a feed (`simplify:…`) and from a direct board (`workday:…`, `greenhouse:…`) gets two `jobs` rows. Both share one `identity`, but `top_jobs` doesn't dedupe on it.
-   - 8 duplicate rows on 2026-11-29; this will grow once the laptop's Workday data flows.
-   - Fix: a new migration that makes `top_jobs` return one row per `identity`, preferring the direct-board copy. Then decide which row `user_jobs` should point at.
-2. **The site feed shows closed jobs.** `top_jobs` doesn't filter on `closed_at is null`.
+1. **Site duplicates and closed jobs: fixed by PR #24** (`public.feed_jobs`). What's left from it:
+   - vanshb03 `go.vansh.nyc` shortlinks don't share an identity with the board URL, so those duplicates remain (needs a fingerprint fallback).
+   - `user_jobs` still points at the row a user saved. Once a board copy appears, the feed card shows the board row's id, so a job saved from the Simplify copy looks unsaved and can be saved twice. Fix before sign-in goes live.
+   - `first_seen` is the earliest sighting from any source, so a job a feed listed more than 45 days ago stays outside the default window even when a board picks it up today.
+   - With a source filter (Simplify, Jobright), postings that also exist on a direct board don't match, because the row shown is the board's.
+2. **Truncated Workday boards close live jobs.** The laptop's page cap (200 jobs on NVIDIA, Marvell, RTX, ASML and others) isn't reported in `workday_results`, so `close_missing_jobs` closes jobs that were just past the cap, and `feed_jobs` then hides them, including their open Simplify copy. 38 of 862 Workday rows were closed on 2026-11-30.
+   - Fix: the laptop adds `truncated` per board (schema change in `workday_results.validate_results` and `workday_fetch`, deployed laptop first), and `pipeline.py` leaves truncated boards out of `board_sources_ok`. The same applies to direct GitHub Workday scans, where `SOURCE_HEALTH[url]["truncated"]` is already set but ignored.
 3. **A silent laptop outage.** If the laptop stops writing, every Workday board is `skipped` forever: no `failing_since`, no source-down issue, exit code 0.
    - Fix: record `fetched_at` age in the health document, and warn or fail once it's older than about 24 hours.
 4. **Aggregate jobs never close.** `close_missing_jobs` only closes jobs from direct boards, so postings from SimplifyJobs, vanshb03 and Jobright stay open until something else closes them.

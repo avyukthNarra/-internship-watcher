@@ -54,14 +54,6 @@ def check_fresh(data, boards, now=None):
     return data
 
 
-def read_results(path, boards, now=None):
-    with Path(path).open('rb') as stream:
-        raw = stream.read(MAX_RESULTS_BYTES + 1)
-    if len(raw) > MAX_RESULTS_BYTES:
-        raise ValueError('Results too large')
-    return check_fresh(json.loads(raw), boards, now)
-
-
 def _connect(url):
     import psycopg  # only the database paths need it
     from psycopg.conninfo import conninfo_to_dict

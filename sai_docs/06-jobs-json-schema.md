@@ -1,5 +1,7 @@
 # Public jobs export schema
 
+> Historical (November 2026): written for the legacy watch.yml / state-file bot. The current pipeline is pipeline.py writing to Supabase; see CLAUDE.md.
+
 The watcher writes a public snapshot to the ignored, generated `jobs.json` file
 after a successful non-dry scan. It contains only postings that passed the
 global filters. Personal profiles and delivery or application state do not

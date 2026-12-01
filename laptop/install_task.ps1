@@ -1,6 +1,5 @@
 param(
     [string]$WatcherDir = (Split-Path $PSScriptRoot -Parent),
-    [string]$ResultsDir = (Join-Path (Split-Path $PSScriptRoot -Parent) '..\internship-watcher-workday'),
     [string]$TaskName = 'InternshipWatcherWorkday',
     [ValidateRange(10, 60)][int]$IntervalMinutes = 30,
     # Run whether or not you are signed in, without storing a password (S4U logon).
@@ -15,7 +14,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $script = Join-Path $WatcherDir 'laptop\run_workday.ps1'
-$arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -WatcherDir `"$WatcherDir`" -ResultsDir `"$ResultsDir`""
+$arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -WatcherDir `"$WatcherDir`""
 # An interactive-logon task flashes a console window that steals focus (for example from a
 # full-screen game). conhost --headless (Windows 10 21H2+/11) starts PowerShell with no window.
 $build = [Environment]::OSVersion.Version.Build

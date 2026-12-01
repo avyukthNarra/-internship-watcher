@@ -1,5 +1,7 @@
 # Recovery snapshot (T02)
 
+> Historical (November 2026): written for the legacy watch.yml / state-file bot. The current pipeline is pipeline.py writing to Supabase; see CLAUDE.md.
+
 `state_snapshot.py` creates an immutable generation containing `seen.json`, `delivery_state.json`, `message_map.json`, `notion_state.json`, `health.json`, and a manifest. The manifest records the Actions run ID and attempt (or `local`), schema version, UTC creation time, per-file SHA-256, size, record count, and producer generation ID. Creation rejects malformed state and cross-file inconsistencies. In particular, the watcher writes the ledger before `seen.json`, and the ledger seeds the next run's seen set, so `delivery_state.json["known_ids"]` may be ahead of but must contain `seen.json`; pending deliveries and accepted-message map receipts must also reference known IDs.
 
 Restore verifies the complete manifest, generation membership, hashes, sizes, counts, JSON, and invariants before staging any target writes. It replaces only the five named state files, skips byte-identical files on a second restore, and preserves unrelated target files. CLI use:

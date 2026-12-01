@@ -1,5 +1,7 @@
 # Owner checkout: review this branch before merging
 
+> Historical (November 2026): written for the legacy watch.yml / state-file bot. The current pipeline is pipeline.py writing to Supabase; see CLAUDE.md.
+
 Written for the repository owner (`avyukthNarra`) and any Claude session asked to review the branch `sai-contributions-setting_up_website`. It states what changed, why, what to verify, what only an admin can do, and where the project is going. Read `CLAUDE.md` first; this file adds to it and does not replace it.
 
 Status on 2026-10-27: 17 commits ahead of `main`, 27 files changed, 117 Python tests and 5 Node tests passing, `verify_boards.py` reports 200/200 boards. **Nothing here is live until it is merged to `main`.** Do not assume a rollout has happened.

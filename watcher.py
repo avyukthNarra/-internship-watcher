@@ -32,7 +32,6 @@ import requests
 from job_utils import (load_json, save_json, canonical_url, job_identity, clean_job,
                        fingerprint, term_matches, preference_matches)
 from job_feeds import board_url, company_board, feed_items
-from workday_results import read_results
 from project_config import (DEFAULT_DEDUP_DAYS, DEFAULT_DISCORD_LIMIT, DEFAULT_MAX_DELIVERY_ATTEMPTS,
                             DEFAULT_SITE_EXPORT_DAYS, load_personal_webhooks,
                             notifications_enabled, validate_config)
@@ -142,11 +141,6 @@ def get(url, etag=None, track_etag=False):
 
 def get_text(url):
     return fetch(url, as_text=True)
-
-
-def norm_key(job) -> str:
-    """Legacy fingerprint retained for compatibility; no longer used for matching."""
-    return "norm:" + re.sub(r"[^a-z0-9]+", "", (job["company"] + job["title"]).lower())
 
 
 def company_matches(company: str, keywords) -> bool:
@@ -562,16 +556,10 @@ def discover(cfg):
     companies = cfg.get("companies", [])
     workday = [c for c in companies if c["ats"] == "workday"]
     others = [c for c in companies if c["ats"] != "workday"]
-    results_path = os.environ.get("WORKDAY_RESULTS")
     # pipeline.py sets WORKDAY_RESULTS_LOADER to read laptop results from Supabase.
-    use_laptop = results_path is not None or WORKDAY_RESULTS_LOADER is not None
+    use_laptop = WORKDAY_RESULTS_LOADER is not None
     laptop = None
-    if results_path is not None:
-        try:
-            laptop = read_results(results_path, [company_board(c) for c in workday])
-        except (OSError, ValueError, TypeError, UnicodeError):
-            pass
-    elif WORKDAY_RESULTS_LOADER is not None and workday:
+    if use_laptop and workday:
         try:
             laptop = WORKDAY_RESULTS_LOADER([company_board(c) for c in workday])
         except Exception as exc:  # a missing table, stale row or DB error only skips Workday

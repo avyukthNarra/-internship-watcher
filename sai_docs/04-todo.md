@@ -1,5 +1,7 @@
 # To-do list (in order)
 
+> Historical (November 2026): written for the legacy watch.yml / state-file bot. The current pipeline is pipeline.py writing to Supabase; see CLAUDE.md.
+
 Nothing here has been done yet. These docs are the only change on your branch. Each item points at the finding that explains it. Tick them off as you go.
 
 Ground rules for every change: keep the tests green (`python3 -m unittest discover -s tests -v`, `node --test internship-pinger/worker.test.js`), never delete or reseed the state files, and verify any new board with `verify_boards.py`.

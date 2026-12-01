@@ -1,5 +1,7 @@
 # Project context (read this first)
 
+> Historical (November 2026): written for the legacy watch.yml / state-file bot. The current pipeline is pipeline.py writing to Supabase; see CLAUDE.md.
+
 Written 2026-10-27 from a full read of the repo. Everything here was checked against the code or the live data files, not guessed.
 
 ## What this project is
