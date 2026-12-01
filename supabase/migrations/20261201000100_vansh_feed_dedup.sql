@@ -1,5 +1,6 @@
 -- Match a shortlink only when both sides have a single possible partner.
--- Exact identities are collapsed first, preserving the existing closed-job rule.
+-- Exact identities are collapsed first. A closed direct-board copy hides its
+-- identity; a closed aggregate copy does not hide another open copy.
 create or replace view public.feed_jobs
   with (security_invoker = true)
 as
@@ -14,7 +15,8 @@ with exact_jobs as (
     from public.jobs j
    where j.closed_at is null
      and not exists (select 1 from public.jobs c
-                      where c.identity = j.identity and c.closed_at is not null)
+                      where c.identity = j.identity and c.closed_at is not null
+                        and c.source in ('greenhouse', 'lever', 'ashby', 'workday'))
    order by j.identity,
             (j.source in ('greenhouse', 'lever', 'ashby', 'workday')) desc,
             j.first_seen, j.id

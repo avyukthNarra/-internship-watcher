@@ -162,6 +162,23 @@ class FeedDedupDatabaseTests(unittest.TestCase):
         rows = self.anon_rows("select id from public.top_jobs(45, 24, 0, null, null, null, null)")
         self.assertEqual(sorted(r[0] for r in rows), ["greenhouse:acme:789"])
 
+    def test_closed_feed_copy_does_not_hide_open_board_copy(self):
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("update public.jobs set closed_at = now() where id = %s", (self.feed_copy["id"],))
+        rows = self.anon_rows(f"select id, terms from public.{main_feed_relation()} where id = %s",
+                              (self.board_copy["id"],))
+        self.assertEqual(rows, [(self.board_copy["id"], ["Summer 2027"])])
+        rows = self.anon_rows("select id from public.top_jobs(45, 24, 0, null, 'Summer 2027', null, null)")
+        self.assertIn((self.board_copy["id"],), rows)
+
+    def test_identity_with_no_open_copies_is_hidden(self):
+        with psycopg.connect(TEST_URL, autocommit=True) as conn:
+            conn.execute("delete from public.jobs where id = %s", (self.board_copy["id"],))
+            conn.execute("update public.jobs set closed_at = now() where id = %s", (self.feed_copy["id"],))
+        rows = self.anon_rows(f"select id from public.{main_feed_relation()} where id = %s",
+                              (self.feed_copy["id"],))
+        self.assertEqual(rows, [])
+
 
 if __name__ == "__main__":
     unittest.main()
