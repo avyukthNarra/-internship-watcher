@@ -547,7 +547,8 @@ def discover(cfg):
         try:
             fetcher = ATS_FETCHERS[c["ats"]]
             board = company_board(c)
-            return c, fetcher(board)
+            return c, (fetcher(board, max_pages=c.get("max_pages", WORKDAY_MAX_PAGES))
+                       if c["ats"] == "workday" else fetcher(board))
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             SOURCE_HEALTH[board_url(c["ats"], company_board(c))] = {
                 "ok": False, "error": type(exc).__name__}
@@ -576,7 +577,9 @@ def discover(cfg):
         if use_laptop:
             result = laptop["boards"].get(board) if laptop else None
             if result and result["ok"]:
-                SOURCE_HEALTH[url] = {"ok": True, "last_success": now}
+                SOURCE_HEALTH[url] = {"ok": True, "last_success": now,
+                                      "truncated": result.get("truncated",
+                                          result.get("total", float("inf")) > len(result["jobs"]))}
                 return c, result["jobs"]
             SOURCE_HEALTH[url] = {**previous, "ok": False, "skipped": True,
                                   "error": "laptop results stale" if laptop is None else "laptop board skipped"}

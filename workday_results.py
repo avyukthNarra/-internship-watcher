@@ -28,8 +28,10 @@ def validate_results(data, boards):
     # list) are dropped instead of rejecting the whole file; only configured boards are used.
     data['boards'] = {board: result for board, result in data['boards'].items() if board in set(boards)}
     for board, result in data['boards'].items():
-        if not isinstance(result, dict) or set(result) != {'ok', 'error', 'jobs'} or type(result['ok']) is not bool or not (result['error'] is None or isinstance(result['error'], str)) or not isinstance(result['jobs'], list):
+        if not isinstance(result, dict) or not {'ok', 'error', 'jobs'} <= set(result) or set(result) - {'ok', 'error', 'jobs', 'truncated', 'total'} or type(result['ok']) is not bool or not (result['error'] is None or isinstance(result['error'], str)) or not isinstance(result['jobs'], list):
             raise ValueError('Invalid board result')
+        if ('truncated' in result and type(result['truncated']) is not bool) or ('total' in result and (type(result['total']) is not int or result['total'] < 0)):
+            raise ValueError('Invalid board result metadata')
         if (result['ok'] and result['error'] is not None) or (not result['ok'] and (not result['error'] or result['jobs'])):
             raise ValueError('Invalid board status')
         tenant, site, host = board.split('/')

@@ -50,7 +50,7 @@ def _fetch_board(company, blocked):
     ok = bool(record.get('ok'))
     if record.get('skipped'):
         blocked.set()
-    return board, {'ok': ok, 'error': None if ok else str(record.get('error', 'Request failed')), 'jobs': jobs if ok else []}, record
+    return board, {'ok': ok, 'error': None if ok else str(record.get('error', 'Request failed')), 'jobs': jobs if ok else [], 'truncated': bool(record.get('truncated'))}, record
 
 
 def collect(config, *, backoff_path=BACKOFF_PATH, dry_run=False, workers=DEFAULT_WORKERS):
