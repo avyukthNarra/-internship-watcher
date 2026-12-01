@@ -8,6 +8,8 @@ For semver here, a major bump means a breaking change to `config.json`, the stat
 
 ## [Unreleased]
 
+- Close jobs missing from successfully fetched aggregate feeds, with a guard against unexpectedly small snapshots. Closed feed copies no longer hide other open copies; direct-board closures remain authoritative.
+
 - The website feed shows each job once and hides closed jobs. A new `public.feed_jobs` view keeps one row per job identity (preferring the direct-board row, dated when the job was first seen anywhere, with season terms merged from every copy) and drops identities closed on their direct board; the main feed and `top_jobs` read it. Needs migration `20261130000000_feed_dedup.sql`.
 - Removed the git results-repository Workday handoff (`workday_fetch.py --push`, the `WORKDAY_RESULTS` file override and `run_workday.ps1`'s git fallback); Supabase is the only laptop path. `--out` and `--dry-run` remain for debugging, and `-ResultsDir` is accepted but ignored so already-installed tasks keep starting. Removed the unused `norm_key()` helper. Docs now describe Supabase as the only Workday path, and `sai_docs` written for the legacy bot are marked historical.
 - The `internship-pinger` Worker now dispatches and monitors several workflows: by default this repo's `pipeline.yml` and the Discord bot's `watch.yml`. It is configurable with `TARGETS` (`owner/repo:workflow.yml`, comma-separated) and falls back to the old `REPO` behaviour. This replaces GitHub's best-effort cron, which was running the pipeline only every 6–9 hours.

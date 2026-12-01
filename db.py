@@ -120,3 +120,35 @@ def close_missing_jobs(board_sources_ok, seen_ids, now):
                  and not exists (select 1 from present_jobs where present_jobs.id = job.id)""",
             (sources, list(seen_ids), now),
         )
+
+
+# A feed must retain at least this fraction of its previously open jobs.
+MIN_FEED_RETAINED_FRACTION = 0.5
+
+
+def close_missing_feed_jobs(feed_seen_ids, now):
+    """Close missing feed rows only for nonempty, plausible successful snapshots."""
+    if not feed_seen_ids:
+        return
+    now = _timestamp(now)
+    with connect() as conn:
+        for source, seen_ids in feed_seen_ids.items():
+            if not seen_ids:
+                continue
+            conn.execute(
+                """with previous as (
+                       select id from public.jobs
+                       where source = %s and closed_at is null
+                         and left(id, length(%s) + 1) = %s || ':'
+                   ), counts as (
+                       select count(*) as total,
+                              count(*) filter (where id = any(%s::text[])) as retained
+                       from previous
+                   )
+                   update public.jobs as job set closed_at = %s
+                   where job.id in (select id from previous)
+                     and not (job.id = any(%s::text[]))
+                     and (select retained >= total * %s from counts)""",
+                (source, source, source, list(seen_ids), now, list(seen_ids),
+                 MIN_FEED_RETAINED_FRACTION),
+            )

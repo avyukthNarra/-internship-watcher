@@ -45,6 +45,17 @@ class FeedReseedTests(unittest.TestCase):
         self.assertIn("greenhouse:acme:1", seen)
         self.assertEqual(ledger["feed_filters"]["boards"], watcher._filter_digest(cfg, "boards"))
 
+    def test_failed_or_skipped_feed_is_not_successful(self):
+        cfg = {"simplify": {"enabled": True, "url": "feed"}}
+        for record in ({"ok": False, "error": "timeout"}, {"ok": True, "skipped": True}):
+            with self.subTest(record=record):
+                watcher.SOURCE_HEALTH.clear()
+                def fetch(_cfg):
+                    watcher.SOURCE_HEALTH["feed"] = record.copy()
+                    return []
+                with patch.object(watcher, "fetch_simplify", side_effect=fetch):
+                    self.assertNotIn("simplify", watcher.discover(cfg).feeds)
+
     def test_partial_jobright_failure_does_not_commit_digest(self):
         cfg = {"simplify": {"enabled": False}, "jobright": {"enabled": True, "repos": ["one", "two"]}}
         today = datetime.now(timezone.utc).strftime("%b %d")

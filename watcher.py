@@ -618,7 +618,8 @@ def discover(cfg):
                         [f"https://raw.githubusercontent.com/jobright-ai/{repo}/master/README.md"
                          for repo in cfg.get(name, {}).get("repos", [])])
                 if urls and all(SOURCE_HEALTH.get(url) is not before.get(url)
-                                and SOURCE_HEALTH.get(url, {}).get("ok") for url in urls):
+                                and SOURCE_HEALTH.get(url, {}).get("ok")
+                                and not SOURCE_HEALTH.get(url, {}).get("skipped") for url in urls):
                     feeds.add(name)
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 SOURCE_HEALTH[name] = {"ok": False, "error": type(exc).__name__}
