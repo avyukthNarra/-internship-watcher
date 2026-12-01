@@ -319,6 +319,21 @@ def _filter_digest(cfg, feed="simplify"):
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
 
+class FeedJobs(list):
+    """Filtered jobs and, when complete, IDs present before filtering."""
+    def __init__(self, jobs=(), present_ids=None):
+        super().__init__(jobs)
+        self.present_ids = present_ids
+
+
+def _active_feed_ids(items, source):
+    # Missing IDs make the snapshot unsafe for closing, even if other rows parse.
+    if any(not isinstance(j, dict) or j.get("id") is None for j in items):
+        return None
+    return {f"{source}:{j['id']}" for j in items
+            if j.get("active") and j.get("is_visible", True)}
+
+
 def fetch_simplify(cfg):
     """SimplifyJobs aggregated internship list (covers Workday/etc. companies)."""
     sim = cfg.get("simplify", {})
@@ -330,8 +345,9 @@ def fetch_simplify(cfg):
               and time.time() - record.get("full_fetch", 0) < FULL_FETCH_INTERVAL)
     data = source_items(url, etag=record["etag"] if cached else None, track_etag=CONDITIONAL_FETCH)
     if data is NOT_MODIFIED:
-        # Nothing changed since a run that already evaluated every listing.
-        return []
+        # No raw snapshot was returned, so this run cannot close feed rows.
+        return FeedJobs()
+    present_ids = _active_feed_ids(data, "simplify")
     if SOURCE_HEALTH.get(url, {}).get("ok") and SOURCE_HEALTH[url].get("etag"):
         SOURCE_HEALTH[url] = {**SOURCE_HEALTH[url], "filter_digest": digest, "full_fetch": time.time()}
     company_filter = [c.lower() for c in sim.get("company_keywords", [])]
@@ -374,7 +390,7 @@ def fetch_simplify(cfg):
         if not by_company:
             job["via_category"] = True  # wanted for its category, not a company you track
         out.append(job)
-    return out
+    return FeedJobs(out, present_ids)
 
 
 def vanshb03_terms(season, year):
@@ -391,7 +407,11 @@ def fetch_vanshb03(cfg):
     cutoff = time.time() - feed.get("max_age_days", 7) * 86400
     year = feed.get("year", 2027)
     out = []
-    for j in source_items(feed.get("url", VANSHB03_URL)):
+    items = source_items(feed.get("url", VANSHB03_URL))
+    if items is NOT_MODIFIED:
+        return FeedJobs()
+    present_ids = _active_feed_ids(items, "vanshb03")
+    for j in items:
         if not j.get("active") or not j.get("is_visible", True):
             continue
         if isinstance(j.get("date_posted"), (int, float)) and j["date_posted"] < cutoff:
@@ -405,7 +425,7 @@ def fetch_vanshb03(cfg):
             "url": j.get("url") or "",
             "date_posted": j.get("date_posted"),
         })
-    return out
+    return FeedJobs(out, present_ids)
 
 
 JOBRIGHT_ROW = re.compile(
@@ -423,17 +443,23 @@ def fetch_jobright(cfg):
     now = datetime.now(timezone.utc)
 
     out = []
+    present_ids = set()
+    complete = True
     for repo in jr.get("repos", []):
         url = f"https://raw.githubusercontent.com/jobright-ai/{repo}/master/README.md"
         text = get_text(url)
         if not text:
+            complete = False
             continue
         company = None
         parsed_rows = 0
         for line in text.splitlines():
             m = JOBRIGHT_ROW.match(line)
             if not m:
+                if "jobright.ai/jobs/info/" in line:
+                    complete = False
                 continue
+            present_ids.add(f"jobright:{m['jid']}")
             parsed_rows += 1
             company = m["company"] or company  # ↳ rows inherit the company
             if not company:
@@ -458,9 +484,10 @@ def fetch_jobright(cfg):
                 }
             )
         if not parsed_rows:
+            complete = False
             SOURCE_HEALTH[url] = {**SOURCE_HEALTH.get(url, {}), "ok": False,
                                   "error": "No parseable Jobright rows"}
-    return out
+    return FeedJobs(out, present_ids if complete else None)
 
 
 # ------------------------------------------------------------ notifications
@@ -530,16 +557,18 @@ def notify_email(cfg, jobs):
 
 class DiscoveredJobs(list):
     """Filtered jobs plus successful board snapshots, before filtering."""
-    def __init__(self, jobs, boards, feeds=None):
+    def __init__(self, jobs, boards, feeds=None, feed_present_ids=None):
         super().__init__(jobs)
         self.boards = boards
         self.feeds = feeds or set()
+        self.feed_present_ids = feed_present_ids or {}
 
 
 def discover(cfg):
     jobs = []
     boards = {}
     feeds = set()
+    feed_present_ids = {}
     include = cfg.get("include_keywords", ["intern"])
     exclude = cfg.get("exclude_keywords", [])
 
@@ -612,7 +641,8 @@ def discover(cfg):
         if cfg.get(name, {}).get("enabled", name == "simplify"):
             try:
                 before = dict(SOURCE_HEALTH)
-                jobs.extend({**j, "agg": True, "feed": name} for j in fetcher(cfg))
+                found = fetcher(cfg)
+                jobs.extend({**j, "agg": True, "feed": name} for j in found)
                 urls = ([cfg.get(name, {}).get("url", SIMPLIFY_URL if name == "simplify" else VANSHB03_URL)]
                         if name != "jobright" else
                         [f"https://raw.githubusercontent.com/jobright-ai/{repo}/master/README.md"
@@ -621,13 +651,16 @@ def discover(cfg):
                                 and SOURCE_HEALTH.get(url, {}).get("ok")
                                 and not SOURCE_HEALTH.get(url, {}).get("skipped") for url in urls):
                     feeds.add(name)
+                    present_ids = getattr(found, "present_ids", None)
+                    if present_ids is not None:
+                        feed_present_ids[name] = present_ids
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 SOURCE_HEALTH[name] = {"ok": False, "error": type(exc).__name__}
     terms = cfg.get("terms", cfg.get("simplify", {}).get("terms", []))
     jobs = [clean_job(j) for j in jobs]
     return DiscoveredJobs([j for j in jobs if matches(j["title"], include, exclude)
                            and not location_excluded(j.get("location", ""), cfg.get("exclude_locations", []))
-                           and term_matches(j, terms, cfg.get("keep_unknown_terms", True))], boards, feeds)
+                           and term_matches(j, terms, cfg.get("keep_unknown_terms", True))], boards, feeds, feed_present_ids)
 
 
 def seed_feed_changes(jobs, seen, ledger, cfg, last_scan, successful_feeds):

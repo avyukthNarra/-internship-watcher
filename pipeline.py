@@ -39,9 +39,7 @@ def main():
 
     try:
         db.sync_default_top_companies(cfg)
-        successful_feeds = getattr(all_jobs, "feeds", set()) & {"simplify", "vanshb03", "jobright"}
-        feed_seen_ids = {name: {job["id"] for job in all_jobs if job.get("feed") == name}
-                         for name in successful_feeds}
+        feed_seen_ids = getattr(all_jobs, "feed_present_ids", {})
         # Count prior open rows before upserting the current snapshot.
         db.close_missing_feed_jobs(feed_seen_ids, now)
         new_ids = db.upsert_jobs(all_jobs, now)

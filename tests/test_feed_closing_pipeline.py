@@ -74,6 +74,16 @@ class RawFeedPresenceTests(unittest.TestCase):
             result = watcher.discover(cfg)
         self.assertNotIn("simplify", result.feed_present_ids)
 
+    def test_unparseable_jobright_listing_invalidates_raw_snapshot(self):
+        cfg = {"simplify": {"enabled": False}, "jobright": {"enabled": True, "repos": ["r"]}}
+        valid = "| **[Acme](https://acme.example)** | **[SWE Intern](https://jobright.ai/jobs/info/abc123)** | Austin, TX | x | Jan 01 |"
+        def fetch(url):
+            watcher.SOURCE_HEALTH[url] = {"ok": True}
+            return valid + "\n| malformed https://jobright.ai/jobs/info/def456 |"
+        with patch.object(watcher, "get_text", side_effect=fetch):
+            result = watcher.discover(cfg)
+        self.assertNotIn("jobright", result.feed_present_ids)
+
     def test_other_feeds_capture_raw_ids_before_age_filters(self):
         from datetime import datetime, timedelta, timezone
         import time

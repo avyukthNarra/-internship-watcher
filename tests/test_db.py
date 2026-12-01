@@ -143,6 +143,32 @@ class JobsDatabaseTests(unittest.TestCase):
             closed = {row[0] for row in conn.execute("select id from public.jobs where closed_at is not null")}
         self.assertEqual(closed, {"simplify:2", "simplify:3"})
 
+    def test_raw_presence_keeps_old_and_filtered_jobs_and_closes_gone_or_inactive(self):
+        import time
+        import watcher
+        now = datetime(2026, 11, 25, tzinfo=timezone.utc)
+        ids = ("old", "filtered", "removed", "inactive")
+        db.upsert_jobs([self.job(id=f"simplify:{i}", source="simplify") for i in ids], now)
+        raw = [
+            {"id": "old", "active": True, "date_posted": time.time() - 30 * 86400},
+            {"id": "filtered", "active": True, "title": "Marketing", "date_posted": time.time()},
+            {"id": "inactive", "active": False},
+        ]
+        cfg = {"simplify": {"enabled": True, "url": "feed", "max_age_days": 14},
+               "include_keywords": ["software"]}
+        def fetch(*args, **kwargs):
+            watcher.SOURCE_HEALTH["feed"] = {"ok": True}
+            return raw
+        watcher.SOURCE_HEALTH.clear()
+        self.addCleanup(watcher.SOURCE_HEALTH.clear)
+        with patch.object(watcher, "source_items", side_effect=fetch):
+            result = watcher.discover(cfg)
+        self.assertEqual(result, [])
+        db.close_missing_feed_jobs(result.feed_present_ids, now)
+        with psycopg.connect(TEST_URL) as conn:
+            closed = {row[0] for row in conn.execute("select id from public.jobs where closed_at is not null")}
+        self.assertEqual(closed, {"simplify:removed", "simplify:inactive"})
+
     def test_default_top_company_sync_replaces_table(self):
         db.sync_default_top_companies({
             "companies": [{"name": "Acme"}, {"name": "Beta"}],
