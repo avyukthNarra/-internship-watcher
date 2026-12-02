@@ -1,9 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
-import { SettingsForm } from "@/components/settings-form";
+import { SettingsPage } from "@/components/settings/settings-page";
+import "@/styles/settings.css";
 
 export default async function Settings() {
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
   if (!user) return null;
-  return <><section className="page-heading"><div className="eyebrow">Make it yours</div><h1>Settings</h1><p>Update your profile, alerts, and job preferences.</p></section><SettingsForm userId={user.id} email={user.email ?? ""}/></>;
+  return <SettingsPage userId={user.id} email={user.email ?? ""} />;
 }

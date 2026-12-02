@@ -1,13 +1,23 @@
 import { createClient } from "@/lib/supabase/server";
-import { TrackerTable, type TrackerRow } from "@/components/tracker-table";
+import { TrackerTable, type TrackerRow } from "@/components/tracker/tracker-table";
+import { statuses } from "@/lib/utils";
+import "@/styles/tracker.css";
 
 export default async function Tracker() {
   const supabase = await createClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
   if (!user) return null;
+
   const { data: tracked, count, error: trackerError } = await supabase.from("user_jobs")
     .select("job_id,status,saved_at,applied_at,follow_up_on,notes", { count: "exact" })
     .eq("user_id", user.id).order("updated_at", { ascending: false }).range(0, 99);
+  const statusCountsResults = await Promise.all(statuses.map((status) => supabase.from("user_jobs")
+    .select("job_id", { count: "exact", head: true }).eq("user_id", user.id).eq("status", status)));
+  const statusCounts = Object.fromEntries(statuses.map((status, index) => {
+    const result = statusCountsResults[index];
+    if (result.error) console.error("Tracker status count failed", result.error);
+    return [status, result.count ?? (tracked ?? []).filter((row) => row.status === status).length];
+  })) as Record<(typeof statuses)[number], number>;
   let error = authError?.message ?? trackerError?.message ?? "";
   let rows: TrackerRow[] = [];
   const ids = (tracked ?? []).map((row) => row.job_id);
@@ -27,5 +37,8 @@ export default async function Tracker() {
       });
     }
   }
-  return <><section className="page-heading"><div className="eyebrow">Your search, organized</div><h1>Application tracker</h1><p>Every role you save, with the next step close at hand.</p></section><TrackerTable initialRows={rows} userId={user.id} hasMore={(count ?? 0) > (tracked?.length ?? 0)} initialError={error}/></>;
+
+  return <div className="container page tr-page">
+    <TrackerTable initialRows={rows} userId={user.id} totalCount={count ?? 0} initialStatusCounts={statusCounts} hasMore={(count ?? 0) > (tracked?.length ?? 0)} initialError={error} />
+  </div>;
 }
