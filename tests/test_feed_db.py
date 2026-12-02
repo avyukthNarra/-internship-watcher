@@ -23,11 +23,11 @@ BOARD_URL = "https://boards.greenhouse.io/acme/jobs/123"
 
 
 def main_feed_relation():
-    """The table or view the site's main feed reads (page.tsx)."""
-    page = (ROOT / "site/src/app/page.tsx").read_text(encoding="utf-8")
-    match = re.search(r'supabase\.from\("(\w+)"\)\.select\("id,company,title', page)
+    """The table or view the site's main feed reads (fetchFeedPage in site/src/lib/feed.ts)."""
+    feed = (ROOT / "site/src/lib/feed.ts").read_text(encoding="utf-8")
+    match = re.search(r'supabase\.from\("(\w+)"\)\.select\("id,company,title', feed)
     if not match:
-        raise AssertionError("could not find the main feed query in site/src/app/page.tsx")
+        raise AssertionError("could not find the main feed query in site/src/lib/feed.ts")
     return match.group(1)
 
 
