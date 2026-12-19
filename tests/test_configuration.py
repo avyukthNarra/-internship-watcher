@@ -33,6 +33,51 @@ class TopRoutingTests(unittest.TestCase):
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_workday_board_facets_cannot_be_combined_with_searches(self):
+        company = {"name": "Example", "ats": "workday", "tenant": "example",
+                   "site": "Careers", "host": "wd5",
+                   "workday_facets": {"type": ["intern"]},
+                   "workday_searches": [{"search_text": "intern"}]}
+        with self.assertRaisesRegex(ValueError, "workday_searches"):
+            validate_config({"companies": [company]})
+
+    def test_workday_search_count_limit(self):
+        company = {"name": "Example", "ats": "workday", "tenant": "example",
+                   "site": "Careers", "host": "wd5"}
+        search = {"search_text": "intern"}
+        validate_config({"companies": [{**company, "workday_searches": [search] * 5}]})
+        with self.assertRaisesRegex(ValueError, "workday_searches"):
+            validate_config({"companies": [{**company, "workday_searches": [search] * 6}]})
+
+    def test_workday_facets_and_page_limit(self):
+        company = {"name": "Example", "ats": "workday", "tenant": "example",
+                   "site": "Careers", "host": "wd5"}
+        validate_config({"companies": [{
+            **company, "max_pages": 20,
+            "workday_facets": {"workerSubType": ["intern", "student"], "timeType": ["part"]},
+        }]})
+        for facets in (None, [], {}, {str(i): ["intern"] for i in range(6)},
+                       {1: ["intern"]}, {"": ["intern"]}, {"  ": ["intern"]},
+                       {"type": "intern"}, {"type": []}, {"type": [1]},
+                       {"type": [""]}, {"type": ["  "]}):
+            with self.subTest(facets=facets), self.assertRaisesRegex(ValueError, "workday_facets"):
+                validate_config({"companies": [{**company, "workday_facets": facets}]})
+        for max_pages in (0, 21, True, "20"):
+            with self.subTest(max_pages=max_pages), self.assertRaisesRegex(ValueError, "max_pages"):
+                validate_config({"companies": [{**company, "max_pages": max_pages}]})
+
+    def test_workday_search_configuration(self):
+        company = {"name": "Example", "ats": "workday", "tenant": "example",
+                   "site": "Careers", "host": "wd5"}
+        validate_config({"companies": [{**company, "workday_searches": [
+            {"search_text": "internship"}, {"search_text": "intern", "facets": {"type": ["intern"]}},
+        ]}]})
+        for searches in (None, [], ["intern"], [{}], [{"search_text": 1}],
+                         [{"search_text": " "}], [{"search_text": "intern", "extra": True}],
+                         [{"search_text": "intern", "facets": {"type": []}}]):
+            with self.subTest(searches=searches), self.assertRaisesRegex(ValueError, "workday_searches"):
+                validate_config({"companies": [{**company, "workday_searches": searches}]})
+
     def test_bad_feed_options_fail_before_a_scan(self):
         invalid = [
             ({"simplify": []}, "simplify must be an object"),

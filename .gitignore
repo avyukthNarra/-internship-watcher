@@ -30,6 +30,7 @@ notion_state.json
 # Laptop scheduler runtime files
 laptop/.workday_backoff.json
 laptop/.workday_checks.json
+laptop/.jobright_checks.json
 laptop/workday.log*
 
 # Planning docs (sai_docs/, avy_docs/, any top-level *_docs/) stay local and untracked

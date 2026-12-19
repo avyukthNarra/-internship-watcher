@@ -138,6 +138,56 @@ do $$ begin
 end $$;
 reset role;
 
+-- Jobright candidates expose only open IDs from confirmed missing snapshots.
+begin;
+insert into public.jobs (id, identity, company, title, url, source, last_seen, closed_at)
+select id, id, 'Example', 'Intern', 'https://example.com/job', source,
+       now() - age, case when id = 'jobright:aa' then now() end
+from (values ('jobright:bb', 'jobright', interval '4 days'),
+             ('jobright:cc', 'jobright', interval '3 days'),
+             ('jobright:aa', 'jobright', interval '5 days'),
+             ('jobright:dd', 'jobright', interval '2 hours'),
+             ('jobright:ee', 'jobright', interval '6 days'),
+             ('jobright:ff', 'jobright', interval '1 hour'),
+             ('greenhouse:acme:3', 'greenhouse', interval '5 days')) as fixture(id, source, age);
+insert into public.state_docs (name, kind, value)
+select 'missing-feed:jobright', 'value',
+       jsonb_build_object('missing', jsonb_object_agg(id, extract(epoch from now() - missing_for)))
+from (values ('jobright:bb', interval '3 days'),
+             ('jobright:cc', interval '2 days'),
+             ('jobright:aa', interval '4 days'),
+             ('jobright:dd', interval '1 hour'),
+             ('jobright:ff', interval '3 days'),
+             ('greenhouse:acme:3', interval '4 days')) as fixture(id, missing_for);
+
+set local role workday_laptop;
+do $$ begin
+  assert array(select id from public.jobright_check_candidates limit 8) =
+    array['jobright:bb', 'jobright:cc'], 'only pending open Jobright IDs, oldest first';
+  assert (select array_agg(column_name::text) from information_schema.columns
+          where table_schema = 'public' and table_name = 'jobright_check_candidates') =
+    array['id'], 'candidate view exposes only IDs';
+  assert not has_table_privilege('workday_laptop', 'public.jobs', 'SELECT'), 'laptop cannot read jobs';
+  assert not has_table_privilege('workday_laptop', 'public.state_docs', 'SELECT'), 'laptop cannot read state';
+  assert not has_table_privilege('workday_laptop', 'public.jobright_check_candidates',
+                                 'INSERT, UPDATE, DELETE'), 'laptop cannot write candidates';
+end $$;
+set local role anon;
+do $$ begin
+  begin
+    perform id from public.jobright_check_candidates;
+    raise exception 'FAIL: anon read Jobright candidates';
+  exception when insufficient_privilege then null; end;
+end $$;
+set local role authenticated;
+do $$ begin
+  begin
+    perform id from public.jobright_check_candidates;
+    raise exception 'FAIL: authenticated user read Jobright candidates';
+  exception when insufficient_privilege then null; end;
+end $$;
+rollback;
+
 do $$ begin
   assert (select status from public.user_jobs where job_id = 'greenhouse:acme:1') = 'applied', 'B could not modify A''s row';
 end $$;
