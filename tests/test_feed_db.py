@@ -18,6 +18,7 @@ import psycopg
 import db
 import pipeline
 import watcher
+import workday_results
 from job_utils import job_identity
 
 TEST_URL = os.environ.get("TEST_DATABASE_URL")
@@ -143,6 +144,88 @@ class FeedDedupDatabaseTests(unittest.TestCase):
                                              where name = 'missing-feed:jobright'""").fetchone(), checkpoint)
             self.assertEqual(conn.execute("select id from public.feed_jobs where source = 'jobright'").fetchall(),
                              [(old["id"],)])
+
+    def test_jobright_closure_sql_error_preserves_upserts(self):
+        job = {**self.feed_copy, 'id': 'jobright:new', 'source': 'jobright'}
+        scan = watcher.DiscoveredJobs([job], {}, feed_present_ids={'jobright': {job['id']}})
+        scan.jobright_checks = {'jobright:old': 'removed'}
+        scan.workday_checked_at = datetime.now(timezone.utc)
+
+        def fail_in_sql(*args, conn, **kwargs):
+            conn.execute('select 1 / 0')
+
+        with patch.object(pipeline.CONFIG_PATH.__class__, 'read_text', return_value='{"companies":[]}'), \
+             patch.object(watcher, 'validate_config'), patch.object(watcher, 'discover', return_value=scan), \
+             patch.dict(watcher.SOURCE_HEALTH, {}, clear=True), \
+             patch.object(db, 'close_confirmed_jobright_jobs', side_effect=fail_in_sql), \
+             redirect_stderr(StringIO()):
+            self.assertEqual(pipeline.main(), 0)
+        with db.connect() as conn:
+            self.assertEqual(conn.execute('select id from public.jobs where id = %s', (job['id'],)).fetchone(),
+                             (job['id'],))
+
+    def test_jobright_handoff_closes_only_removed_without_newer_sightings(self):
+        removed, live, unknown, present, newer = [f'jobright:{i}' for i in range(5)]
+        ids = [removed, live, unknown, present, newer]
+        db.upsert_jobs([{**self.feed_copy, 'id': job_id, 'source': 'jobright'} for job_id in ids],
+                       self.feed_seen)
+        checked_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        missing_since = (checked_at - timedelta(days=1)).timestamp()
+        with db.connect() as conn:
+            conn.execute('update public.jobs set last_seen = now() where id = %s', (newer,))
+            conn.execute("""insert into public.state_docs (name, kind, value)
+                            values ('missing-feed:jobright', 'value', %s)""",
+                         (db.Jsonb({'missing': dict.fromkeys(ids, missing_since)}),))
+        config = '{"companies":[],"workday_source":"laptop","jobright":{"enabled":true,"repos":["Test"]},"simplify":{"enabled":false}}'
+        data = {'schema': 1, 'fetched_at': checked_at.isoformat(), 'boards': {},
+                'jobright_checks': {removed: 'removed', live: 'live', unknown: 'unknown',
+                                    present: 'removed', newer: 'removed'}}
+
+        def feed(cfg):
+            watcher.SOURCE_HEALTH['https://raw.githubusercontent.com/jobright-ai/Test/master/README.md'] = {'ok': complete}
+            return watcher.FeedJobs(present_ids={present} if complete else None)
+
+        self.addCleanup(setattr, watcher, 'WORKDAY_RESULTS_LOADER', watcher.WORKDAY_RESULTS_LOADER)
+        with patch.object(pipeline.CONFIG_PATH.__class__, 'read_text', return_value=config), \
+             patch.dict(watcher.SOURCE_HEALTH, {}, clear=True), \
+             patch.object(watcher, 'fetch_jobright', side_effect=feed), \
+             patch.object(db, 'close_confirmed_jobright_jobs', wraps=db.close_confirmed_jobright_jobs) as close, \
+             patch.object(workday_results, 'read_results_db',
+                          side_effect=lambda url, boards: workday_results.check_fresh(data, boards)):
+            complete = False
+            self.assertEqual(pipeline.main(), 0)
+            close.assert_not_called()
+            with db.connect() as conn:
+                self.assertEqual(dict(conn.execute("select id, closed_at from public.jobs where source = 'jobright'")),
+                                 dict.fromkeys(ids))
+            complete = True
+            self.assertEqual(pipeline.main(), 0)
+            self.assertEqual(close.call_args.args[3], checked_at)
+        with db.connect() as conn:
+            rows = dict(conn.execute("select id, closed_at from public.jobs where source = 'jobright'"))
+            checkpoint, = conn.execute("""select value from public.state_docs
+                                          where name = 'missing-feed:jobright'""").fetchone()
+        self.assertIsNotNone(rows.pop(removed))
+        self.assertEqual(rows, dict.fromkeys([live, unknown, present, newer]))
+        self.assertNotIn(present, checkpoint['missing'])
+
+    def test_jobright_detail_closure_requires_a_day_old_checkpoint_entry(self):
+        absent, recent, qualifying = 'jobright:ab', 'jobright:bc', 'jobright:cd'
+        ids = [absent, recent, qualifying]
+        db.upsert_jobs([{**self.feed_copy, 'id': job_id, 'source': 'jobright'} for job_id in ids],
+                       self.feed_seen)
+        now = datetime.now(timezone.utc)
+        with db.connect() as conn:
+            conn.execute("""insert into public.state_docs (name, kind, value)
+                            values ('missing-feed:jobright', 'value', %s)""",
+                         (db.Jsonb({'missing': {
+                             recent: (now - timedelta(hours=23)).timestamp(),
+                             qualifying: (now - timedelta(hours=24)).timestamp(),
+                         }}),))
+            db.close_confirmed_jobright_jobs(dict.fromkeys(ids, 'removed'), set(), now,
+                                             now - timedelta(minutes=10), conn=conn)
+            rows = dict(conn.execute("select id, closed_at from public.jobs where source = 'jobright'"))
+        self.assertEqual(rows, {absent: None, recent: None, qualifying: now})
 
     def test_expired_board_does_not_match_shortlink(self):
         for closed in (False, True):

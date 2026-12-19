@@ -50,6 +50,30 @@ class RecordingBoardConnection:
 
 
 class BoardClosureUnitTests(unittest.TestCase):
+    def test_faceted_workday_jobs_use_grace_and_reappearance_resets_it(self):
+        now = datetime(2026, 12, 18, tzinfo=timezone.utc)
+        source = "workday:example/Careers/wd5"
+        stays_missing = f"{source}:/job/Seattle/Intern_1"
+        reappears = f"{source}:/job/Seattle/Intern_2"
+        unfiltered = "workday:other/Careers/wd5:/job/Seattle/Intern_3"
+        conn = RecordingBoardConnection({i: (now, None) for i in (stays_missing, reappears, unfiltered)})
+        sources = {source, "workday:other/Careers/wd5"}
+        with patch.object(db, "connect", return_value=conn):
+            db.close_missing_jobs(sources, set(), now, faceted_workday_sources={source})
+            self.assertIsNone(conn.jobs[stays_missing][1])
+            self.assertIsNone(conn.jobs[reappears][1])
+            self.assertEqual(conn.jobs[unfiltered][1], now)
+            db.close_missing_jobs(sources, {reappears}, now + timedelta(hours=23),
+                                  faceted_workday_sources={source})
+            self.assertIsNone(conn.jobs[stays_missing][1])
+            db.close_missing_jobs(sources, set(), now + timedelta(hours=24),
+                                  faceted_workday_sources={source})
+            self.assertEqual(conn.jobs[stays_missing][1], now + timedelta(hours=24))
+            self.assertIsNone(conn.jobs[reappears][1])
+            db.close_missing_jobs(sources, set(), now + timedelta(hours=48),
+                                  faceted_workday_sources={source})
+            self.assertEqual(conn.jobs[reappears][1], now + timedelta(hours=48))
+
     def test_sql_calls_are_bounded_for_many_boards_with_closures(self):
         now = datetime(2026, 11, 26, tzinfo=timezone.utc)
 

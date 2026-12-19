@@ -7,6 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import psycopg
+
 import pipeline
 import watcher
 import workday_fetch
@@ -57,6 +59,8 @@ class DetailClosureTests(unittest.TestCase):
     def run_pipeline(self, data):
         open_ids = {JOB_ID}
         def close_confirmed(ids, seen, now, checked_at):
+            self.assertIsInstance(checked_at, datetime)
+            self.assertEqual(checked_at.tzinfo, timezone.utc)
             open_ids.difference_update(set(ids) - set(seen))
         with patch.object(pipeline.CONFIG_PATH.__class__, 'read_text', return_value=json.dumps(CFG)), \
              patch.object(pipeline.state_db, 'load_health', return_value={}), \
@@ -153,6 +157,17 @@ class DetailBudgetTests(unittest.TestCase):
     def boards():
         return {BOARD: {'ok': True, 'truncated': True, 'jobs': []}}
 
+    def test_candidate_read_error_preserves_board_results(self):
+        result = {'ok': True, 'error': None, 'jobs': [], 'truncated': True}
+        with patch.object(workday_fetch, '_fetch_board', return_value=(BOARD, result, {})), \
+             patch.object(workday_fetch, 'read_check_candidates_db', side_effect=psycopg.OperationalError), \
+             patch.object(workday_fetch, 'probe_job') as probe:
+            data = workday_fetch.collect(CFG, database_url='unused', check_path=self.path,
+                                         backoff_path=self.path.with_name('backoff.json'))
+        self.assertEqual(data['boards'][BOARD], result)
+        self.assertNotIn('checks', data['boards'][BOARD])
+        probe.assert_not_called()
+
     def test_serial_budget_and_persistent_cursor(self):
         import threading
         candidates = [(BOARD, f'{JOB_ID}{i:03}') for i in range(60)]
@@ -222,3 +237,16 @@ class DetailBudgetTests(unittest.TestCase):
             with patch.object(watcher.requests, 'get', return_value=response(429, {}, **{'Retry-After': retry})), \
                  patch.object(workday_fetch.time, 'time', return_value=10000):
                 self.assertEqual(workday_fetch.probe_job(BOARD, JOB_ID), ('unknown', expected))
+
+
+class LaptopImportTests(unittest.TestCase):
+    def test_collector_imports_without_psycopg(self):
+        # --dry-run and --out must work on a machine without the database driver.
+        import subprocess
+        import sys
+        code = ("import sys; sys.modules['psycopg'] = None; "
+                "import workday_fetch; print('imported')")
+        result = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).resolve().parents[1],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('imported', result.stdout)
