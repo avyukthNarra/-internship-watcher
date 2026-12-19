@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
+import psycopg
 
 import db
 import state_db
@@ -111,6 +112,18 @@ def main():
                                        jobright_missing_grace_days=cfg.get("jobright", {}).get(
                                            "missing_grace_days", db.DEFAULT_JOBRIGHT_MISSING_GRACE_DAYS),
                                        title_excluded_ids=getattr(all_jobs, "feed_title_excluded_ids", {}), conn=conn)
+            jobright_checks = getattr(all_jobs, "jobright_checks", {})
+            if jobright_checks and "jobright" in feed_seen_ids:
+                try:
+                    with conn.transaction():
+                        db.close_confirmed_jobright_jobs(jobright_checks, feed_seen_ids["jobright"],
+                                                        now, all_jobs.workday_checked_at, conn=conn)
+                except psycopg.Error as exc:
+                    # A failed SAVEPOINT/ROLLBACK TO leaves the outer transaction aborted,
+                    # and its COMMIT would silently drop earlier closures: fail the run.
+                    if conn.info.transaction_status == psycopg.pq.TransactionStatus.INERROR:
+                        raise
+                    print(f"Jobright detail closure failed: {type(exc).__name__}", file=sys.stderr)
             new_ids = db.upsert_jobs(all_jobs, now, conn=conn)
         boards = getattr(all_jobs, "boards", {})
         board_sources_ok = {
@@ -129,7 +142,13 @@ def main():
         raw_board_seen_ids = {job["id"] for board in boards.values() for job in board}
         board_seen_ids = {job["id"] for board in boards.values() for job in board
                           if not watcher.title_excluded(job.get("title"), cfg)}
-        db.close_missing_jobs(board_sources_ok, board_seen_ids, now)
+        scoped_workday_sources = {
+            f"workday:{watcher.company_board(company)}"
+            for company in cfg.get("companies", [])
+            if company["ats"] == "workday" and (company.get("workday_facets") or company.get("workday_searches"))
+        }
+        db.close_missing_jobs(board_sources_ok, board_seen_ids, now,
+                              faceted_workday_sources=scoped_workday_sources)
         removed = {job_id for job_id, status in getattr(all_jobs, "workday_checks", {}).items()
                    if status == "removed"}
         if removed:

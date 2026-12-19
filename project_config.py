@@ -33,6 +33,26 @@ def _booleans(options, keys, prefix=""):
             raise ValueError(prefix + key + " must be a boolean")
 
 
+def _validate_workday_facets(facets, option):
+    if not isinstance(facets, dict) or not 1 <= len(facets) <= 5 or not all(
+            isinstance(key, str) and key.strip() and isinstance(values, list)
+            and values and all(isinstance(value, str) and value.strip() for value in values)
+            for key, values in facets.items()):
+        raise ValueError(option + " must map 1 to 5 non-empty facet IDs to non-empty lists of value IDs")
+
+
+def _validate_workday_searches(searches):
+    if not isinstance(searches, list) or not 1 <= len(searches) <= 5:
+        raise ValueError("workday_searches must be a list of 1 to 5 searches")
+    for search in searches:
+        if (not isinstance(search, dict) or set(search) - {"search_text", "facets"}
+                or not isinstance(search.get("search_text"), str)
+                or search["search_text"] != search["search_text"].strip()):
+            raise ValueError("workday_searches entries need search_text and optional facets")
+        if "facets" in search:
+            _validate_workday_facets(search["facets"], "workday_searches facets")
+
+
 def validate_config(cfg):
     if not isinstance(cfg, dict) or not isinstance(cfg.get("companies"), list):
         raise ValueError("config.json must contain a companies list")
@@ -49,8 +69,14 @@ def validate_config(cfg):
             for key in ("tenant", "site", "host"):
                 if not isinstance(company.get(key), str) or not re.fullmatch(r"[A-Za-z0-9_-]+", company[key]):
                     raise ValueError("Workday needs valid tenant, site, and host strings")
-            if "max_pages" in company and (type(company["max_pages"]) is not int or not 1 <= company["max_pages"] <= 10):
-                raise ValueError("Workday max_pages must be an integer from 1 to 10")
+            if "max_pages" in company and (type(company["max_pages"]) is not int or not 1 <= company["max_pages"] <= 20):
+                raise ValueError("Workday max_pages must be an integer from 1 to 20")
+            if "workday_facets" in company and "workday_searches" in company:
+                raise ValueError("workday_searches cannot be combined with workday_facets")
+            if "workday_facets" in company:
+                _validate_workday_facets(company["workday_facets"], "workday_facets")
+            if "workday_searches" in company:
+                _validate_workday_searches(company["workday_searches"])
             if not re.fullmatch(r"wd[0-9]+", company["host"]):
                 raise ValueError("Workday host must look like wd5")
         elif not isinstance(company.get("board"), str) or not company["board"].strip():
